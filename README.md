@@ -15,3 +15,15 @@ and on a downstream task? Results get reported either way.
 - [Data sources, licences and download](docs/data.md)
 
 Data is not stored in this repository.
+
+## Phase 0: freeze the data
+Put the five `morphex_*.parquet` files in `data/processed/`, then:
+
+    pip install -r requirements.txt
+    python -m pytest -q tests
+    python scripts/phase0_freeze.py --profile   # check counts first
+    python scripts/phase0_freeze.py             # writes data/frozen/ and locks it
+
+Splits are assigned by a hash of the normalized text, so duplicates stay together:
+80/10/10 for the small sets, 0.1% validation and 0.1% test for the corpus. The tokenizer
+development sample comes from corpus training text only.
