@@ -49,3 +49,16 @@ def test_freeze(tmp_path):
     assert all(parts.values())                                # split on text, not "source"
     r = run(tmp_path, "c", "--profile")
     assert "hi / devanagari" in r.stdout and not (tmp_path/"c").exists(), r.stderr
+
+
+def test_targets_met_when_corpus_repeats(tmp_path):
+    make(tmp_path / "in")
+    rows = [f"line {i % 4000}" for i in range(16000)]          # every sentence 4 times
+    pq.write_table(pa.table({"text": rows + [f"v {i % 1000}" for i in range(4000)],
+                             "split": ["train"]*16000 + ["validation"]*4000}),
+                   tmp_path / "in" / "morphex_corpus.parquet")
+    (tmp_path / "cfg.json").write_text('{"dev_sample_rows": 1000, "corpus_eval_rows": 100}')
+    r = run(tmp_path, "d", "--config", tmp_path / "cfg.json")
+    assert r.returncode == 0, r.stderr
+    c = json.loads((tmp_path/"d"/"manifest.json").read_text())["splits"]["corpus"]
+    assert (c["dev_rows"], c["val_rows"], c["test_rows"]) == (1000, 100, 100)

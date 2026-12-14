@@ -18,6 +18,7 @@ DEFAULTS = {
     "val_frac": 0.10, "test_frac": 0.10,
     "corpus_eval_rows": 50_000,     # val and test each, from the corpus validation split
     "dev_sample_rows": 1_000_000,
+    "oversample": 5,
     "batch_rows": 200_000,
     # text column used as the split key; null = auto-detect
     "columns": {"corpus": None, "language_id": None, "morphology": None,
@@ -123,9 +124,10 @@ def freeze_corpus(data, cfg, out, held):
     n_val = data.count_rows(filter=is_val)
     if not n_train or not n_val or n_train + n_val != total:
         sys.exit(f"corpus: unexpected split values (train {n_train}, validation {n_val}, all {total})")
-    # oversample slightly, then trim by hash order to the exact target
-    rate = min(1.0, cfg["dev_sample_rows"] * 1.2 / n_train)
-    ev = min(0.5, cfg["corpus_eval_rows"] * 1.2 / n_val)
+    # Samples hold unique sentences and the corpus repeats many, so oversample rows,
+    # then trim by hash order to the exact target.
+    rate = min(1.0, cfg["dev_sample_rows"] * cfg["oversample"] / n_train)
+    ev = min(0.5, cfg["corpus_eval_rows"] * cfg["oversample"] / n_val)
     picked = {"val": {}, "test": {}, "dev": {}}
     validation_keys, excluded = set(), 0
     for batch in data.to_batches(columns=[col, "split"], batch_size=cfg["batch_rows"]):
