@@ -27,3 +27,11 @@ Put the five `morphex_*.parquet` files in `data/processed/`, then:
 Splits are assigned by a hash of the normalized text, so duplicates stay together:
 80/10/10 for the small sets. The corpus keeps its own split: up to 50K validation and 50K
 test rows come from its `validation` part, and the tokenizer development sample from `train`.
+
+## Phase 1: standard BPE baseline
+
+    python scripts/train_bpe_baseline.py
+
+Trains `morphex/bpe.py` on the dev sample, scores it on corpus validation and writes
+`artifacts/bpe_baseline/`. MorpheX will use the same trainer and settings, changing only
+the `segment` function that limits where merges are allowed.
