@@ -25,5 +25,5 @@ Put the five `morphex_*.parquet` files in `data/processed/`, then:
     python scripts/phase0_freeze.py             # writes data/frozen/ and locks it
 
 Splits are assigned by a hash of the normalized text, so duplicates stay together:
-80/10/10 for the small sets, 0.1% validation and 0.1% test for the corpus. The tokenizer
-development sample comes from corpus training text only.
+80/10/10 for the small sets. The corpus keeps its own split: up to 50K validation and 50K
+test rows come from its `validation` part, and the tokenizer development sample from `train`.

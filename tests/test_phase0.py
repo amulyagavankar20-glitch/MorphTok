@@ -9,7 +9,9 @@ def make(d):
     w = lambda n, t: pq.write_table(pa.table(t), d / f"morphex_{n}.parquet")
     text = [f"yeh sentence number {i} hai" for i in range(5000)]
     sem = text[:500]  # overlaps the corpus on purpose
-    w("corpus", {"text": text + text[:100], "split": ["train"]*5100})
+    valid = [f"validation line {i}" for i in range(2000)]
+    w("corpus", {"text": text + valid + text[:100],          # last 100 repeat train rows
+                 "split": ["train"]*5000 + ["validation"]*2100})
     w("language_id", {"text": [f"lid {i}" for i in range(200)], "language": ["hi"]*200})
     w("morphology", {"word": [f"ghar{'a'*(i%7+1)}{chr(97+i%26)}{chr(97+i//26%26)}" for i in range(300)] + ["घर"]*10,
                      "segmentation": ["ghar a"]*310, "language": ["hi"]*310})
@@ -35,6 +37,8 @@ def test_freeze(tmp_path):
     f = tmp_path / "a"
     dev = col(f/"tokenizer_dev_train_only.parquet")
     assert dev
+    assert not dev & {f"yeh sentence number {i} hai" for i in range(100)}                        # also in validation
+    assert col(f/"corpus_test.parquet") and not col(f/"corpus_test.parquet") & col(f/"corpus_val.parquet")
     for held in ["corpus_val", "corpus_test", "semantics/val", "semantics/test"]:
         c = "hinglish" if held.startswith("sem") else "text"
         assert not dev & col(f/f"{held}.parquet", c), held    # no leakage

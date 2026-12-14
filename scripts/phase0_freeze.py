@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 DEFAULTS = {
     "seed": 42,
     "val_frac": 0.10, "test_frac": 0.10,
-    "corpus_eval_frac": 0.001,      # val and test each
+    "corpus_eval_rows": 50_000,     # val and test each, from the corpus validation split
     "dev_sample_rows": 1_000_000,
     "batch_rows": 200_000,
     # text column used as the split key; null = auto-detect
@@ -114,35 +114,48 @@ def freeze_morphology(data, cfg, out):
     return counts, sizes, held
 
 def freeze_corpus(data, cfg, out, held):
+    """Keep the corpus's own split: dev sample from 'train', val and test from 'validation'."""
     col = column(data, "corpus", cfg)
-    total = data.count_rows()
-    ev = cfg["corpus_eval_frac"]
+    if "split" not in data.schema.names:
+        sys.exit("corpus: expected a 'split' column")
+    is_val = ds.field("split") == "validation"
+    total, n_train = data.count_rows(), data.count_rows(filter=ds.field("split") == "train")
+    n_val = data.count_rows(filter=is_val)
+    if not n_train or not n_val or n_train + n_val != total:
+        sys.exit(f"corpus: unexpected split values (train {n_train}, validation {n_val}, all {total})")
     # oversample slightly, then trim by hash order to the exact target
-    rate = min(1.0, cfg["dev_sample_rows"] * 1.2 / max(total, 1))
+    rate = min(1.0, cfg["dev_sample_rows"] * 1.2 / n_train)
+    ev = min(0.5, cfg["corpus_eval_rows"] * 1.2 / n_val)
     picked = {"val": {}, "test": {}, "dev": {}}
-    excluded = 0
-    for batch in data.to_batches(columns=[col], batch_size=cfg["batch_rows"]):
-        for raw in batch.column(0).to_pylist():
+    validation_keys, excluded = set(), 0
+    for batch in data.to_batches(columns=[col, "split"], batch_size=cfg["batch_rows"]):
+        for raw, origin in zip(batch.column(0).to_pylist(), batch.column(1).to_pylist()):
             key = norm(raw)
             if not key:
                 continue
-            part = split_of(key, cfg, ev, ev)
-            if part != "train":
-                picked[part][key] = raw
+            if origin == "validation":
+                validation_keys.add(hash(key))
+                part = split_of(key, cfg, ev, ev)
+                if part != "train":
+                    picked[part][key] = raw
             elif key in held:
                 excluded += 1
             elif bucket(key, cfg["seed"] + 1) < rate:
                 picked["dev"][key] = raw
+    overlap = [k for k in picked["dev"] if hash(k) in validation_keys]
+    for k in overlap:
+        del picked["dev"][k]
     sizes = {}
     for part, rows in picked.items():
         keys = sorted(rows, key=lambda k: bucket(k, cfg["seed"] + 1))
-        if part == "dev":
-            keys = keys[: cfg["dev_sample_rows"]]
+        keys = keys[: cfg["dev_sample_rows" if part == "dev" else "corpus_eval_rows"]]
         name = "tokenizer_dev_train_only" if part == "dev" else f"corpus_{part}"
         save(pa.table({"text": pa.array([str(rows[k]) for k in keys], pa.string())}),
              out / f"{name}.parquet")
         sizes[part] = len(keys)
-    return {"rows_total": total, "train_rows_excluded_as_held_out_elsewhere": excluded,
+    return {"rows_total": total, "rows_train": n_train, "rows_validation": n_val,
+            "train_rows_excluded_as_held_out_elsewhere": excluded,
+            "dev_candidates_dropped_as_also_in_validation": len(overlap),
             **{f"{k}_rows": v for k, v in sizes.items()}}
 
 DEVANAGARI = "[\u0900-\u097F]"
