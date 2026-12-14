@@ -2,7 +2,12 @@
 
 A suffix is cut only when the corpus vocabulary supports the stem, so that
 "karta" splits (karna, karte, kar exist) and "beta" does not.
+Common English words never take Hindi endings.
 """
+from wordfreq import zipf_frequency
+
+ENGLISH_ZIPF = 3.5      # log10 uses per billion words of English
+VERB = ["ta", "te", "ti", "na", "ne"]
 HINDI = ["unga", "ungi", "enge", "engi", "iyat", "wale", "wala", "wali", "kar", "ta", "te", "ti",
          "na", "ne", "ni", "ya", "ye", "ga", "ge", "gi", "do", "wa", "on", "en", "a", "e", "i", "o"]
 ENGLISH = ["ing", "ers", "er", "ed", "ful", "ly", "s"]
@@ -20,6 +25,11 @@ class Segmenter:
     def _forms(self, stem):
         """How many Hindi endings (or the bare stem) the corpus shows for this stem."""
         return (stem in self.words) + sum(stem + s in self.words for s in HINDI)
+
+    def _inflects(self, stem):
+        """A one-letter ending needs a verb (two verb forms) or an a/e/i adjective."""
+        return (sum(stem + s in self.words for s in VERB) >= 2
+                or all(stem + s in self.words for s in "aei"))
 
     def _english(self, word):
         for suf in ENGLISH:
@@ -46,10 +56,11 @@ class Segmenter:
         if word in WHOLE:
             return [word]
         parts = self._english(word)
-        if len(parts) > 1:
+        if len(parts) > 1 or zipf_frequency(word, "en") >= ENGLISH_ZIPF:
             return parts
         for suf in sorted(HINDI, key=len, reverse=True):
             stem = word[: -len(suf)]
-            if word.endswith(suf) and len(stem) >= 2 and self._forms(stem) >= self.min_forms:
+            if (word.endswith(suf) and len(stem) >= 2 and self._forms(stem) >= self.min_forms
+                    and (len(suf) > 1 or self._inflects(stem))):
                 return [stem, suf]
         return [word]
