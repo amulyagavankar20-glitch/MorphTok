@@ -35,3 +35,9 @@ test rows come from its `validation` part, and the tokenizer development sample 
 Trains `morphex/bpe.py` on the dev sample, scores it on corpus validation and writes
 `artifacts/bpe_baseline/`. MorpheX will use the same trainer and settings, changing only
 the `segment` function that limits where merges are allowed.
+
+## Phase 2: MorpheX and boundary scores
+
+    python scripts/train_bpe_baseline.py --morphex     # same trainer and settings, rule splits
+    python scripts/score_boundaries.py                 # dev words
+    python scripts/score_boundaries.py --gold data/gold/gold_test.csv   # final, run once

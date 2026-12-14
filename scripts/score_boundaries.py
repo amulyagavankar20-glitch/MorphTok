@@ -46,20 +46,24 @@ def main():
     ap.add_argument("--gold", type=Path, default=Path("gold/gold_dev.tsv"))
     ap.add_argument("--frozen", type=Path, default=Path("data/frozen"))
     ap.add_argument("--baseline", type=Path, default=Path("artifacts/bpe_baseline/tokenizer.json"))
+    ap.add_argument("--morphex", type=Path, default=Path("artifacts/morphex/tokenizer.json"))
     args = ap.parse_args()
 
     gold = read_gold(args.gold)
     counts = count_words(texts(args.frozen / "tokenizer_dev_train_only.parquet"),
                          CONFIG["min_word_count"])
     segment = Segmenter(counts)
-    saved = json.loads(args.baseline.read_text())
-    baseline = bpe.Tokenizer(saved["vocab"], saved["merges"])
+    def load(path, segment=bpe.whole_word):
+        saved = json.loads(path.read_text())
+        tok = bpe.Tokenizer(saved["vocab"], saved["merges"], segment)
+        return lambda w: [t.removesuffix(bpe.END) for t in tok.tokenize_word(w)]
 
     print(f"{len(gold)} words")
     print("no splitting :", score(gold, lambda w: [w]))
-    print("standard BPE :", score(gold, lambda w: [t.removesuffix(bpe.END)
-                                                  for t in baseline.tokenize_word(w)]))
+    print("standard BPE :", score(gold, load(args.baseline)))
     print("split rules  :", score(gold, segment))
+    if args.morphex.exists():
+        print("MorpheX      :", score(gold, load(args.morphex, segment)))
     if args.gold.stem == "gold_dev":        # never list test errors
         print("\nrule errors (word: ours / gold)")
         for word, parts in gold.items():

@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from morphex import bpe
+from morphex.segment import Segmenter
 from phase0_freeze import norm   # MorpheX must use the same preprocessing
 
 CONFIG = {"vocab_size": 16_000, "min_frequency": 2, "limit_alphabet": 500,
@@ -39,21 +40,24 @@ def evaluate(tok, lines):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frozen", type=Path, default=Path("data/frozen"))
-    ap.add_argument("--out", type=Path, default=Path("artifacts/bpe_baseline"))
+    ap.add_argument("--morphex", action="store_true", help="no merges across rule splits")
+    ap.add_argument("--out", type=Path, help="default: artifacts/bpe_baseline or artifacts/morphex")
     ap.add_argument("--vocab-size", type=int, default=CONFIG["vocab_size"])
     args = ap.parse_args()
     cfg = {**CONFIG, "vocab_size": args.vocab_size}
+    args.out = args.out or Path("artifacts/morphex" if args.morphex else "artifacts/bpe_baseline")
 
     train_file = args.frozen / "tokenizer_dev_train_only.parquet"
     print("counting words...", flush=True)
     counts = count_words(texts(train_file), cfg["min_word_count"])
     print(f"training on {len(counts):,} unique words...", flush=True)
-    tok = bpe.train(counts, cfg["vocab_size"], cfg["min_frequency"], cfg["limit_alphabet"])
+    segment = Segmenter(counts) if args.morphex else bpe.whole_word
+    tok = bpe.train(counts, cfg["vocab_size"], cfg["min_frequency"], cfg["limit_alphabet"], segment)
     args.out.mkdir(parents=True, exist_ok=True)
     saved = args.out / "tokenizer.json"
     saved.write_bytes(json.dumps(tok.to_dict()).encode())
     result = {
-        "config": cfg, "unique_train_words": len(counts),
+        "config": cfg, "morphex": args.morphex, "unique_train_words": len(counts),
         "train_sha256": hashlib.sha256(train_file.read_bytes()).hexdigest(),
         "tokenizer_sha256": hashlib.sha256(saved.read_bytes()).hexdigest(),
         "actual_vocab_size": len(tok.vocab),

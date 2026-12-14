@@ -62,3 +62,18 @@ def test_matches_textbook_bpe_and_respects_boundaries():
 
 def test_devanagari_words_stay_whole():
     assert bpe.split_words("घर, ok!!") == ["घर", ",", "ok", "!!"]
+
+def test_morphex_is_repeatable(tmp_path):
+    lines = ["kar karna karte karta karti bolna bolte bolta talk talking"] * 50
+    for name in ("tokenizer_dev_train_only", "corpus_val"):
+        pq.write_table(pa.table({"text": lines}), tmp_path / f"{name}.parquet")
+    hashes = set()
+    for seed in "12":
+        r = subprocess.run([sys.executable, SCRIPT, "--frozen", tmp_path, "--out", tmp_path/seed,
+                            "--vocab-size", "200", "--morphex"], capture_output=True, text=True,
+                           env={**os.environ, "PYTHONHASHSEED": seed})
+        assert r.returncode == 0, r.stderr
+        hashes.add(json.loads((tmp_path/seed/"metrics.json").read_text())["tokenizer_sha256"])
+        saved = json.loads((tmp_path/seed/"tokenizer.json").read_text())
+        assert "karta</w>" not in saved["vocab"]          # no merge across the split
+    assert len(hashes) == 1
