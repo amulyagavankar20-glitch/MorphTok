@@ -3,7 +3,7 @@
 Morphology and code-mixing aware tokenizer for Roman-script Hinglish, with an adapted
 encoder, intent classification and a chatbot on top.
 
-**Status:** planning and data collection. No model code yet.
+**Status:** tokenizer prototype and Phase 3 evaluation complete; downstream model code is not yet implemented.
 
 ## Question
 Does morphology-constrained BPE beat standard BPE for Roman Hinglish, both as a tokenizer
@@ -37,6 +37,10 @@ test rows come from its `validation` part, and the tokenizer development sample 
 Trains `morphex/bpe.py` on the dev sample, scores it on corpus validation and writes
 `artifacts/bpe_baseline/`. MorpheX will use the same trainer and settings, changing only
 the `segment` function that limits where merges are allowed.
+
+Training text and `Tokenizer.tokenize()` share `morphex.romanize.normalize_hinglish`:
+Unicode normalization, case-folding, whitespace cleanup, and supported Devanagari-to-Roman
+transliteration. Noisy-spelling correction is not included yet.
 
 ## Phase 2: MorpheX and boundary scores
 

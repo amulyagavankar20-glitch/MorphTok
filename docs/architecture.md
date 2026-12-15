@@ -13,7 +13,7 @@ flowchart TD
 | Component | Starts from | What gets trained |
 |---|---|---|
 | Speech to text | Whisper-small | Fine-tune on Hindi-English speech |
-| Normalizer | Script detection, IndicXlit | Nothing at first |
+| Normalizer | Unicode/case normalization and rule-based Devanagari-to-Roman transliteration | Nothing; implemented in `morphex/romanize.py` |
 | Tokenizer | Morphology rules, constrained BPE | The whole tokenizer |
 | Encoder | Pretrained multilingual encoder | New token vectors, then contrastive training |
 | Intent classifier | The encoder | Classification head |
@@ -34,7 +34,7 @@ average of its old subword vectors, then continue masked-language training.
 
 ## Requirements
 - Accept typed Roman Hinglish (and recorded speech, if voice is kept).
-- Normalize Devanagari or noisy spelling to one Roman form.
+- Normalize supported Devanagari to Roman; noisy-spelling normalization remains future work.
 - Predict intent with a confidence score; ask again when it is low.
 - Reply in Hinglish text.
 - Research Mode: tokens, intent, standard BPE against MorpheX.

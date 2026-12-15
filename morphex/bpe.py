@@ -6,6 +6,8 @@ boundaries. The baseline treats every word as a single segment.
 import heapq, unicodedata
 from collections import Counter, defaultdict
 
+from .romanize import normalize_hinglish
+
 END, UNK = "</w>", "[UNK]"
 SPECIALS = ["[PAD]", UNK, "[CLS]", "[SEP]", "[MASK]"]
 
@@ -124,6 +126,7 @@ class Tokenizer:
         return self.cache[word]
 
     def tokenize(self, text):
+        text = normalize_hinglish(text)
         return [t for w in split_words(text) for t in self.tokenize_word(w)]
 
     def to_dict(self):

@@ -2,7 +2,16 @@
 
 One spelling per word; real Hinglish varies, so results need a hand check.
 """
+import re
 import unicodedata
+
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097f]")
+DEVANAGARI_DIGITS_START = 0x0966
+DEVANAGARI_DIGITS_END = 0x096F
+DEVANAGARI_START = 0x0900
+DEVANAGARI_END = 0x097F
+DEVANAGARI_JOINERS = {"\u200c", "\u200d"}
+DANDA = {"\u0964", "\u0965"}
 
 CONS = {"क":"k","ख":"kh","ग":"g","घ":"gh","ङ":"n","च":"ch","छ":"chh","ज":"j","झ":"jh","ञ":"n",
         "ट":"t","ठ":"th","ड":"d","ढ":"dh","ण":"n","त":"t","थ":"th","द":"d","ध":"dh","न":"n",
@@ -15,6 +24,11 @@ MATRAS = {"ा":"a","ि":"i","ी":"i","ु":"u","ू":"u","ृ":"ri","े":"e"
           "ॉ":"o","ॅ":"e"}
 VIRAMA, NUKTA_SIGN = "्", "़"
 NASAL, VISARGA = ("ं", "ँ"), "ः"
+
+def _is_devanagari_letter_or_mark(char):
+    codepoint = ord(char)
+    return (DEVANAGARI_START <= codepoint <= DEVANAGARI_END
+            and unicodedata.category(char)[0] in "LM")
 
 def romanize(text):
     """Return the Roman form, or None if a character is not covered."""
@@ -50,3 +64,38 @@ def romanize(text):
         if cur[3] and not cur[2] and cur[0] and prev[1] and not prev[2] and nxt[0] and nxt[1]:
             cur[1] = ""
     return "".join(o + v + coda for o, v, coda, _ in units)
+
+def normalize_hinglish(text):
+    """Normalize text, transliterating supported Devanagari to Roman.
+
+    Raises ValueError when a Devanagari letter or mark has no transliteration.
+    """
+    text = unicodedata.normalize("NFKC", text).casefold()
+    if not DEVANAGARI_RE.search(text):
+        return " ".join(text.split())
+    out, i = [], 0
+    while i < len(text):
+        char = text[i]
+        codepoint = ord(char)
+        if char in DANDA:
+            out.append(".")
+            i += 1
+        elif DEVANAGARI_DIGITS_START <= codepoint <= DEVANAGARI_DIGITS_END:
+            out.append(str(codepoint - DEVANAGARI_DIGITS_START))
+            i += 1
+        elif _is_devanagari_letter_or_mark(char):
+            start = i
+            i += 1
+            while i < len(text) and (
+                _is_devanagari_letter_or_mark(text[i]) or text[i] in DEVANAGARI_JOINERS
+            ):
+                i += 1
+            word = text[start:i]
+            transliterated = romanize(word)
+            if transliterated is None:
+                raise ValueError(f"Unsupported Devanagari sequence: {word!r}")
+            out.append(transliterated)
+        else:
+            out.append(char)
+            i += 1
+    return " ".join("".join(out).split())

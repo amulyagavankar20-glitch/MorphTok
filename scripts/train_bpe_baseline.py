@@ -12,13 +12,15 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from morphex import bpe
 from morphex.segment import Segmenter
-from phase0_freeze import norm   # MorpheX must use the same preprocessing
+from morphex.romanize import normalize_hinglish
 
 CONFIG = {"vocab_size": 16_000, "min_frequency": 2, "limit_alphabet": 500,
           "min_word_count": 2}
 
 def texts(path):
-    return [t for t in map(norm, pq.read_table(path, columns=["text"])["text"].to_pylist()) if t]
+    normalized = (normalize_hinglish(text or "")
+                  for text in pq.read_table(path, columns=["text"])["text"].to_pylist())
+    return [text for text in normalized if text]
 
 def count_words(lines, min_count):
     counts = Counter()

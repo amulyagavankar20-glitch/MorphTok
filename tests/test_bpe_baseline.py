@@ -63,6 +63,11 @@ def test_matches_textbook_bpe_and_respects_boundaries():
 def test_devanagari_words_stay_whole():
     assert bpe.split_words("घर, ok!!") == ["घर", ",", "ok", "!!"]
 
+def test_tokenize_normalizes_case_and_devanagari():
+    tok = bpe.train({"main": 5, "ghar": 5}, vocab_size=100)
+    assert tok.tokenize("MAIN ghar") == tok.tokenize("मैं घर")
+    assert bpe.UNK not in tok.tokenize("मैं घर")
+
 def test_morphex_is_repeatable(tmp_path):
     lines = ["kar karna karte karta karti bolna bolte bolta talk talking"] * 50
     for name in ("tokenizer_dev_train_only", "corpus_val"):
