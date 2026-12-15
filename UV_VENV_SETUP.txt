@@ -1,0 +1,111 @@
+UV + PYTHON VIRTUAL ENVIRONMENT SETUP Windows 11 | PowerShell | Python
+3.12
+
+Use this guide whenever you start a Python project.
+
+1.  OPEN YOUR PROJECT FOLDER
+
+In PowerShell, navigate to your project folder:
+
+    cd "C:\Amulya\Projects\YourProject"
+
+Replace the path with your actual project folder.
+
+2.  CREATE A VIRTUAL ENVIRONMENT
+
+Run this once per project:
+
+    uv venv --python 3.12
+
+This creates a local .venv folder. Do not create a new environment every
+time you open the project.
+
+3.  ACTIVATE THE ENVIRONMENT
+
+Run this whenever you open a new PowerShell terminal for this project:
+
+    .\.venv\Scripts\Activate.ps1
+
+Your terminal should show (.venv) at the start of the prompt.
+
+If PowerShell blocks activation, you can use the environment without
+activating it:
+
+    uv run python --version
+    uv run python your_script.py
+
+4.  INSTALL PROJECT PACKAGES
+
+Recommended: use uv:
+
+    uv pip install numpy pandas requests
+
+Or install from a requirements file:
+
+    uv pip install -r requirements.txt
+
+To save the current environment’s installed packages:
+
+    uv pip freeze > requirements.txt
+
+5.  VERIFY THE ENVIRONMENT
+
+    python –version python -c “import sys; print(sys.executable)” uv pip
+    list
+
+The Python executable path should point to your project’s .venv folder.
+
+6.  RUN YOUR CODE
+
+    python main.py
+
+Or, without activating the environment:
+
+    uv run python main.py
+
+7.  WHEN YOU RETURN TO THE PROJECT
+
+Open PowerShell in the project folder and activate the existing
+environment:
+
+    .\.venv\Scripts\Activate.ps1
+
+Then install any additional packages with:
+
+    uv pip install package-name
+
+8.  EXIT THE ENVIRONMENT
+
+    deactivate
+
+IMPORTANT NOTES
+
+-   Create .venv only once per project. Reuse it for future sessions.
+
+-   Keep each project’s dependencies inside its own .venv.
+
+-   Do not install project packages into your global uv-managed Python.
+
+-   Do not use –break-system-packages.
+
+-   Do not commit .venv to Git. Add this line to your .gitignore:
+
+    .venv/
+
+-   Your global Python 3.12 is managed by uv. Use uv venv to create
+    project environments.
+
+-   Miniconda base is kept separate for your Jupyter setup.
+
+QUICK START — NEW PROJECT
+
+    cd "C:\Amulya\Projects\YourProject"
+    uv venv --python 3.12
+    .\.venv\Scripts\Activate.ps1
+    uv pip install package-name
+
+QUICK START — EXISTING PROJECT
+
+    cd "C:\Amulya\Projects\YourProject"
+    .\.venv\Scripts\Activate.ps1
+    uv pip install package-name
