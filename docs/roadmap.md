@@ -15,6 +15,29 @@
 
 Phase 7 can start after phase 0. Re-estimate the timeline after phase 1.
 
+## Phase 4 pilot status
+
+MLM-only adaptation did not pass the gate: the initial MorpheX vocabulary swap scored
+Recall@5 `0.3293` / MRR `0.2992` on validation; 500 MLM steps scored `0.3300` /
+`0.3017`, while 2,000 steps with the final layer unfrozen fell to `0.3163` / `0.2815`.
+Those early comparisons used raw text for untouched XLM-R but normalized text for
+MorpheX, so the baseline numbers from those runs are not directly comparable.
+
+The supervised contrastive run passed the retrieval gate. It trained on the 10,886
+PHINC training pairs for 500 steps (batch 32, temperature `0.05`, learning rate
+`2e-5`, max length 128, final transformer layer unfrozen). Peak allocated VRAM was
+`1,200.6 MB`. Both untouched XLM-R and MorpheX received identical normalized text.
+Validation Recall@5/MRR improved from `0.3702`/`0.3252` to `0.6578`/`0.5778`;
+held-out test improved from `0.3877`/`0.3362` to `0.6562`/`0.5898`. The checkpoint
+and detailed metrics are in the ignored local output
+`artifacts/encoder/morphex_contrastive_final_normalized/`.
+
+The test split was also inspected in an earlier two-step smoke run before test
+evaluation became opt-in and before shared normalization was enforced. That result
+was not used to select the objective or hyperparameters; the final metrics above use
+the corrected shared-normalization evaluation. Do not use the test split as a tuning
+target.
+
 ## Evaluation
 | Part | Measure | Compare with |
 |---|---|---|

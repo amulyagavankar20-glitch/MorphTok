@@ -1,6 +1,7 @@
 # Retail domain: data choice
 
-Checked 15 Dec 2026 from the dataset pages. Not yet downloaded or inspected.
+Candidate sources checked 15 Dec 2026. The selected Hinglish Retail intent set has since
+been downloaded, inspected, and prepared locally under `data/retail/` (ignored by Git).
 
 | Candidate | Language and script | Size | Labels | Origin | Licence | Use |
 |---|---|---|---|---|---|---|
@@ -16,6 +17,31 @@ Checked 15 Dec 2026 from the dataset pages. Not yet downloaded or inspected.
 3. Add realistic spelling noise learned from the L3Cube-TN pairs, and report both clean and noisy scores.
 4. Use Bitext replies as a starting point for the 13 reply templates, translated and edited by hand.
 5. Voice: pretrained Whisper, tested on about 50 self-recorded messages.
+
+## Current preparation status
+
+The leakage-filtered Retail splits contain 2,098 train, 208 validation, and 209 test
+messages across 13 intents. The test-set generator creates deterministic noisy copies
+while retaining each original label and clean text:
+
+| Test input | Rows | Words changed | Character n-gram + logistic-regression accuracy (all train rows / 10 per intent) |
+|---|---:|---:|---:|
+| Clean | 209 | - | 95.7% / 84.4% |
+| Measured noise | 209 | 20.9% | 96.2% / 82.2% |
+| Heavy noise | 209 | 44.1% | 91.9% / 78.5% |
+
+The measured change rate comes from 313,057 aligned words in the frozen
+L3Cube-TN normalization **training** split: 67,189 changed words (21.46%). The
+slightly higher all-data score on the realistic noisy set is a reminder that this small,
+synthetically generated test is a robustness probe, not a substitute for the planned
+human-written held-out messages or a final model comparison.
+
+Recreate the noise model and test sets with:
+
+```powershell
+uv run --python .\.venv\Scripts\python.exe python scripts\learn_noise.py
+uv run --python .\.venv\Scripts\python.exe python scripts\make_noisy_test.py
+```
 
 ## Risks
 - The main set is LLM-written, so it is likely cleaner than real chats and may contain

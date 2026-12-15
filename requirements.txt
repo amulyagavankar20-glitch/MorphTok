@@ -1,3 +1,6 @@
 pyarrow>=15
 pytest>=8
 wordfreq==3.1.1
+torch>=2.4
+transformers>=4.45,<5
+sentencepiece>=0.2

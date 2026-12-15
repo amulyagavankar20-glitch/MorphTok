@@ -19,9 +19,9 @@ CONS = {"क":"k","ख":"kh","ग":"g","घ":"gh","ङ":"n","च":"ch","छ":"ch
         "श":"sh","ष":"sh","स":"s","ह":"h"}
 NUKTA = {"क":"q","ख":"kh","ग":"g","ज":"z","ड":"d","ढ":"dh","फ":"f"}
 VOWELS = {"अ":"a","आ":"aa","इ":"i","ई":"i","उ":"u","ऊ":"u","ऋ":"ri","ए":"e","ऐ":"ai","ओ":"o",
-          "औ":"au","ऑ":"o","ऍ":"e"}
-MATRAS = {"ा":"a","ि":"i","ी":"i","ु":"u","ू":"u","ृ":"ri","े":"e","ै":"ai","ो":"o","ौ":"au",
-          "ॉ":"o","ॅ":"e"}
+          "औ":"au","ऑ":"o","ऍ":"e","ऎ":"e"}
+MATRAS = {"ा":"a","ि":"i","ी":"i","ु":"u","ू":"u","ृ":"ri","ॄ":"ri","े":"e","ै":"ai","ो":"o","ौ":"au",
+          "ॉ":"o","ॅ":"e","ॆ":"e"}
 VIRAMA, NUKTA_SIGN = "्", "़"
 NASAL, VISARGA = ("ं", "ँ"), "ः"
 
@@ -37,14 +37,15 @@ def romanize(text):
     while i < len(chars):
         c = chars[i]
         if c in CONS:
-            onset = CONS[c]
-            if chars[i + 1:i + 2] == NUKTA_SIGN:
-                onset, i = NUKTA.get(c, onset), i + 1
-            units.append([onset, "a", "", True])
+            units.append([CONS[c], "a", "", True])
         elif c in VOWELS:
             units.append(["", VOWELS[c], "", False])
         elif c in MATRAS and units:
+            if not units[-1][3]:
+                return None
             units[-1][1], units[-1][3] = MATRAS[c], False
+        elif c == NUKTA_SIGN and units and units[-1][0]:
+            units[-1][0] = NUKTA.get(units[-1][0], units[-1][0])
         elif c == VIRAMA and units:
             units[-1][1], units[-1][3] = "", False
         elif c in NASAL and units:
@@ -68,7 +69,7 @@ def romanize(text):
 def normalize_hinglish(text):
     """Normalize text, transliterating supported Devanagari to Roman.
 
-    Raises ValueError when a Devanagari letter or mark has no transliteration.
+    Unsupported Devanagari sequences are preserved for downstream UNK handling.
     """
     text = unicodedata.normalize("NFKC", text).casefold()
     if not DEVANAGARI_RE.search(text):
@@ -79,6 +80,9 @@ def normalize_hinglish(text):
         codepoint = ord(char)
         if char in DANDA:
             out.append(".")
+            i += 1
+        elif char == VISARGA:
+            out.append(":")
             i += 1
         elif DEVANAGARI_DIGITS_START <= codepoint <= DEVANAGARI_DIGITS_END:
             out.append(str(codepoint - DEVANAGARI_DIGITS_START))
@@ -92,9 +96,7 @@ def normalize_hinglish(text):
                 i += 1
             word = text[start:i]
             transliterated = romanize(word)
-            if transliterated is None:
-                raise ValueError(f"Unsupported Devanagari sequence: {word!r}")
-            out.append(transliterated)
+            out.append(word if transliterated is None else transliterated)
         else:
             out.append(char)
             i += 1

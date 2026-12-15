@@ -40,7 +40,8 @@ the `segment` function that limits where merges are allowed.
 
 Training text and `Tokenizer.tokenize()` share `morphex.romanize.normalize_hinglish`:
 Unicode normalization, case-folding, whitespace cleanup, and supported Devanagari-to-Roman
-transliteration. Noisy-spelling correction is not included yet.
+transliteration. Unsupported Devanagari sequences are preserved and become unknown tokens.
+Noisy-spelling correction is not included in tokenizer inference yet.
 
 ## Phase 2: MorpheX and boundary scores
 
