@@ -10,7 +10,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 WORD = re.compile(r"[a-z]+")
-VOWELS = set("aeiou")
+VOWELS = set("aeiouy")      # y often stands in for a vowel in Roman Hindi (kya, kia)
 
 def words(text):
     return WORD.findall(str(text).casefold())
