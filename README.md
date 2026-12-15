@@ -12,6 +12,7 @@ and on a downstream task? Results get reported either way.
 ## Docs
 - [Architecture and scope](docs/architecture.md) ([original draft, PDF](docs/MorpheX_architecture_and_scope.pdf))
 - [Phases and evaluation](docs/roadmap.md)
+- [Tokenizer results](docs/results.md)
 - [Data sources, licences and download](docs/data.md)
 
 Data is not stored in this repository.
