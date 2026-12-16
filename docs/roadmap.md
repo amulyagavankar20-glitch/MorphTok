@@ -32,6 +32,12 @@ held-out test improved from `0.3877`/`0.3362` to `0.6562`/`0.5898`. The checkpoi
 and detailed metrics are in the ignored local output
 `artifacts/encoder/morphex_contrastive_final_normalized/`.
 
+**Interpretation limit:** this result compares a contrastively trained encoder
+using the MorpheX vocabulary against an untouched XLM-R baseline. It combines
+the effects of contrastive training and the tokenizer, so it does not isolate a
+MorpheX tokenizer benefit. The tokenizer effect remains unmeasured until the
+controlled encoder ablation in Step 1 is complete.
+
 The test split was also inspected in an earlier two-step smoke run before test
 evaluation became opt-in and before shared normalization was enforced. That result
 was not used to select the objective or hyperparameters; the final metrics above use

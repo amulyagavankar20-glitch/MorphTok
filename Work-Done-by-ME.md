@@ -124,6 +124,7 @@ implemented.
 
 ## Repository state
 
-The recent encoder source, tests, and documentation changes are not committed yet.
-The existing untracked `dta.ipynb` was left untouched. Data and model artifacts are
-ignored by Git and are not included in this repository.
+The encoder source, tests, and documentation changes are committed in
+`6d7ff34` (`Implement XLM-R retrieval adaptation`). The local `dta.ipynb` remains
+untracked and was left untouched. Data and model artifacts are ignored by Git and
+are not included in this repository.

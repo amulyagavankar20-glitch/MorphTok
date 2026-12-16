@@ -3,7 +3,7 @@
 Morphology and code-mixing aware tokenizer for Roman-script Hinglish, with an adapted
 encoder, intent classification and a chatbot on top.
 
-**Status:** tokenizer prototype and Phase 3 evaluation complete; downstream model code is not yet implemented.
+**Status:** tokenizer prototype and Phase 3 evaluation are complete, and a Phase 4 XLM-R retrieval-adaptation pilot is implemented. The intent classifier and complete retail-support chatbot are not yet implemented.
 
 ## Question
 Does morphology-constrained BPE beat standard BPE for Roman Hinglish, both as a tokenizer
@@ -15,6 +15,7 @@ and on a downstream task? Results get reported either way.
 - [Tokenizer results](docs/results.md)
 - [Retail data choice](docs/retail-data.md)
 - [Data sources, licences and download](docs/data.md)
+- [Colab workflow](docs/colab-workflow.md)
 
 Data is not stored in this repository.
 
@@ -47,4 +48,31 @@ Noisy-spelling correction is not included in tokenizer inference yet.
 
     python scripts/train_bpe_baseline.py --morphex     # same trainer and settings, rule splits
     python scripts/score_boundaries.py                 # dev words
-    python scripts/score_boundaries.py --gold data/gold/gold_test.csv   # final, run once
+    python scripts/score_boundaries.py --gold gold/gold_test.tsv   # final, run once
+
+## Phase 4: XLM-R retrieval adaptation
+
+The adaptation code is implemented in `morphex/xlmr.py` and
+`scripts/adapt_xlmr.py`. Training and fine-tuning run on Google Colab, not the
+local machine. Build and upload the Colab bundle as described in
+[the Colab workflow](docs/colab-workflow.md), then add the command below to the
+notebook's `COMMANDS` cell. Choose a new output directory for each run; checkpoints
+belong on Drive, not in Git.
+
+    ["python", "scripts/adapt_xlmr.py", "--variant", "morphex", "--objective", "contrastive", "--max-steps", "500", "--batch-size", "32", "--learning-rate", "2e-5", "--contrastive-temperature", "0.05", "--seed", "42", "--output-dir", "/content/drive/MyDrive/MorpheX/artifacts/encoder/morphex_contrastive_seed42"]
+
+## Retail data preparation
+
+`scripts/prepare_retail.py` downloads and prepares the retail intent dataset.
+To inspect an already prepared split, pass its directory to
+`scripts/inspect_retail.py`. The noise model uses only the frozen normalization
+training split; its output is ignored by Git. Generate the deterministic noisy
+test sets after preparing the retail data and noise model:
+
+    uv run --python .\.venv\Scripts\python.exe --with huggingface-hub python scripts/prepare_retail.py --out data/retail
+    uv run --python .\.venv\Scripts\python.exe python scripts/inspect_retail.py --path data/retail
+    uv run --python .\.venv\Scripts\python.exe python scripts/learn_noise.py
+    uv run --python .\.venv\Scripts\python.exe python scripts/make_noisy_test.py
+
+`learn_noise.py` requires `data/frozen/normalization/train.parquet`; the retail
+preparation and noise outputs remain local under ignored `data/` and `artifacts/`.
