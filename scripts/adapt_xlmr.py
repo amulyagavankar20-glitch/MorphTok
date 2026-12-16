@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import json
+import os
 import random
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -32,6 +34,27 @@ def sha256_file(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def save_training_state(path, state):
+    path = Path(path)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="training-state-", suffix=".tmp", dir=path.parent, delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+        torch.save(state, temporary_path)
+        os.replace(temporary_path, path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def run_config_hash(config):
+    encoded = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def load_texts(path, column):
@@ -142,6 +165,8 @@ def main():
     parser.add_argument("--unfreeze-last-layers", type=int, default=1,
                         help="train this many final XLM-R layers; use 0 for embeddings-only")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--checkpoint-every", type=int, default=25,
+                        help="save a resumable training state every N optimizer steps")
     args = parser.parse_args()
 
     if args.batch_size is None:
@@ -163,6 +188,8 @@ def main():
         parser.error("--contrastive-temperature must be positive")
     if args.unfreeze_last_layers < 0:
         parser.error("--unfreeze-last-layers cannot be negative")
+    if args.checkpoint_every < 1:
+        parser.error("--checkpoint-every must be positive")
     args.tokenizer = args.tokenizer or Path(
         "artifacts/morphex_norm16k/tokenizer.json"
         if args.variant == "morphex"
@@ -171,8 +198,8 @@ def main():
     args.output_dir = args.output_dir or Path(
         f"artifacts/encoder/xlmr_{args.variant}_{args.objective}"
     )
-    if args.output_dir.exists() and any(args.output_dir.iterdir()):
-        parser.error(f"output directory is not empty: {args.output_dir}")
+    if not args.tokenizer.is_file():
+        parser.error(f"tokenizer file does not exist: {args.tokenizer}")
 
     from transformers import AutoModel, AutoModelForMaskedLM, AutoTokenizer
 
@@ -208,6 +235,50 @@ def main():
             [pair[0] for pair in pairs],
             [pair[1] for pair in pairs],
         )
+
+    training_data_path = (
+        args.train_file if args.objective == "mlm"
+        else args.semantics_dir / "train.parquet"
+    )
+    semantic_hashes = {
+        split: sha256_file(args.semantics_dir / f"{split}.parquet")
+        for split in split_names
+    }
+    if args.objective == "contrastive":
+        semantic_hashes["train"] = sha256_file(args.semantics_dir / "train.parquet")
+    precision = "fp16" if use_fp16 else "fp32"
+    config = {
+        "base_model": args.base_model,
+        "variant": args.variant,
+        "tokenizer_sha256": sha256_file(args.tokenizer),
+        "training_data_sha256": sha256_file(training_data_path),
+        "tokenizer_training_data_sha256": sha256_file(args.train_file),
+        "semantics": semantic_hashes,
+        "seed": args.seed,
+        "objective": args.objective,
+        "max_steps": args.max_steps,
+        "batch_size": args.batch_size,
+        "gradient_accumulation_steps": args.gradient_accumulation_steps,
+        "max_length": args.max_length,
+        "learning_rate": args.learning_rate,
+        "gradient_clip_norm": args.gradient_clip_norm,
+        "contrastive_temperature": args.contrastive_temperature,
+        "unfreeze_last_layers": args.unfreeze_last_layers,
+        "checkpoint_every": args.checkpoint_every,
+        "precision": precision,
+    }
+    config_hash = run_config_hash(config)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    metrics_path = args.output_dir / "metrics.json"
+    if metrics_path.exists():
+        existing = json.loads(metrics_path.read_text(encoding="utf-8"))
+        if existing.get("config_hash") != config_hash:
+            parser.error(f"finished run has a different config hash: {metrics_path}")
+        print(f"finished run already exists with matching config; skipping: {args.output_dir}")
+        return
+    checkpoint_path = args.output_dir / "training_state.pt"
+    for partial in args.output_dir.glob("training-state-*.tmp"):
+        partial.unlink()
 
     print("evaluating untouched XLM-R retrieval baseline...", flush=True)
     baseline = AutoModel.from_pretrained(args.base_model).to(device)
@@ -255,20 +326,36 @@ def main():
     trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
     optimizer = torch.optim.AdamW(trainable, lr=args.learning_rate)
     scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
+    resume_state = None
+    if checkpoint_path.exists():
+        resume_state = torch.load(
+            checkpoint_path, map_location="cpu", weights_only=False
+        )
+        if resume_state.get("config_hash") != config_hash:
+            parser.error(f"checkpoint has a different config hash: {checkpoint_path}")
+        model.load_state_dict(resume_state["trainable_model"], strict=False)
+        optimizer.load_state_dict(resume_state["optimizer"])
+        scaler.load_state_dict(resume_state["scaler"])
+
     shuffled = list(train_texts) if args.objective == "mlm" else []
     random.Random(args.seed).shuffle(shuffled)
-    training_data_path = (
-        args.train_file if args.objective == "mlm"
-        else args.semantics_dir / "train.parquet"
-    )
     micro_batch_count = args.max_steps * args.gradient_accumulation_steps
     optimizer.zero_grad(set_to_none=True)
     model.train()
+    start_step = 0
+    total_loss = 0.0
+    if resume_state is not None:
+        start_step = resume_state["step"]
+        total_loss = resume_state["total_loss"]
+        random.setstate(resume_state["python_rng"])
+        torch.set_rng_state(resume_state["torch_rng"].cpu())
+        if device.type == "cuda":
+            torch.cuda.set_rng_state_all(resume_state["cuda_rng"])
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
-    total_loss = 0.0
     step_loss = 0.0
-    for micro_step in range(micro_batch_count):
+    for micro_step in range(start_step * args.gradient_accumulation_steps,
+                            micro_batch_count):
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_fp16):
             if args.objective == "mlm":
                 start = (micro_step * args.batch_size) % len(shuffled)
@@ -327,6 +414,23 @@ def main():
                     flush=True,
                 )
             step_loss = 0.0
+            if step % args.checkpoint_every == 0 or step == args.max_steps:
+                save_training_state(checkpoint_path, {
+                    "config_hash": config_hash,
+                    "step": step,
+                    "total_loss": total_loss,
+                    "trainable_model": {
+                        name: parameter.detach().cpu()
+                        for name, parameter in model.named_parameters()
+                        if parameter.requires_grad
+                    },
+                    "optimizer": optimizer.state_dict(),
+                    "scaler": scaler.state_dict(),
+                    "python_rng": random.getstate(),
+                    "torch_rng": torch.get_rng_state(),
+                    "cuda_rng": torch.cuda.get_rng_state_all()
+                    if device.type == "cuda" else [],
+                })
 
     print("evaluating adapted XLM-R retrieval...", flush=True)
     adapted_metrics = {
@@ -347,6 +451,8 @@ def main():
     model.save_pretrained(args.output_dir)
     source_tokenizer.save_pretrained(args.output_dir / "source_tokenizer")
     result = {
+        "config_hash": config_hash,
+        "config": config,
         "base_model": args.base_model,
         "variant": args.variant,
         "tokenizer_sha256": sha256_file(args.tokenizer),
@@ -380,6 +486,12 @@ def main():
             "precision": "fp16" if use_fp16 else "fp32",
             "peak_gpu_memory_mb": peak_gpu_memory_mb,
         },
+        "runtime": {
+            "torch_version": torch.__version__,
+            "cuda_version": torch.version.cuda,
+            "gpu_name": torch.cuda.get_device_name(device)
+            if device.type == "cuda" else None,
+        },
         "mean_training_objective": total_loss / args.max_steps,
         "retrieval": {
             "untouched_xlmr": baseline_metrics,
@@ -387,9 +499,10 @@ def main():
             "adapted": adapted_metrics,
         },
     }
-    (args.output_dir / "metrics.json").write_text(
+    metrics_path.write_text(
         json.dumps(result, indent=2), encoding="utf-8"
     )
+    checkpoint_path.unlink(missing_ok=True)
     print(json.dumps(result["retrieval"], indent=2))
 
 
