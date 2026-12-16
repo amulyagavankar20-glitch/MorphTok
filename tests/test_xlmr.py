@@ -11,6 +11,7 @@ from morphex.xlmr import (
     symmetric_contrastive_loss,
     mask_language_batch,
     retrieval_metrics,
+    retrieval_ranks,
 )
 from scripts.adapt_xlmr import (
     OriginalTokenizerAdapter,
@@ -89,6 +90,16 @@ def test_retrieval_metrics_use_diagonal_pair_matches():
     metrics = retrieval_metrics(similarities, k=1)
     assert metrics["recall_at_1"] == pytest.approx(2 / 3)
     assert metrics["mrr"] == pytest.approx((1 + 0.5 + 1) / 3)
+
+
+def test_retrieval_ranks_are_one_based_per_query():
+    similarities = torch.tensor([
+        [0.9, 0.2, 0.1],
+        [0.8, 0.7, 0.1],
+        [0.1, 0.2, 0.9],
+    ])
+
+    assert retrieval_ranks(similarities).tolist() == [1, 2, 1]
 
 
 def test_symmetric_contrastive_loss_prefers_matching_pairs():
@@ -201,6 +212,7 @@ def test_result_export_copies_metrics_and_text_free_predictions(tmp_path):
             "gold_label": 0,
             "predicted_label": 1,
             "confidence": "0.75",
+            "rank": 2,
         }],
     )
 
@@ -211,6 +223,6 @@ def test_result_export_copies_metrics_and_text_free_predictions(tmp_path):
         '{"config_hash":"abc"}'
     )
     predictions = (result_dir / "predictions.csv").read_text(encoding="utf-8")
-    assert "row_index,gold_label,predicted_label,confidence" in predictions
+    assert "row_index,gold_label,predicted_label,confidence,rank" in predictions
     assert "text" not in predictions
     assert "hi there" not in predictions

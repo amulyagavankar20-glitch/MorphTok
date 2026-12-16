@@ -33,6 +33,10 @@ def build_command(args, variant, seed, evaluate_test=False, baseline_metrics=Non
         command.extend(["--tokenizer", str(args.bpe_tokenizer)])
     elif variant == "morphex":
         command.extend(["--tokenizer", str(args.morphex_tokenizer)])
+    if getattr(args, "semantics_dir", None):
+        command.extend(["--semantics-dir", str(args.semantics_dir)])
+    if getattr(args, "train_file", None):
+        command.extend(["--train-file", str(args.train_file)])
     if args.base_model:
         command.extend(["--base-model", args.base_model])
     if evaluate_test:
@@ -71,6 +75,10 @@ def main():
     parser.add_argument("--morphex-tokenizer", type=Path,
                         default=Path("artifacts/morphex_norm16k/tokenizer.json"))
     parser.add_argument("--base-model")
+    parser.add_argument("--semantics-dir", type=Path,
+                        help="override the PHINC pair folder (used for smoke runs on temporary data)")
+    parser.add_argument("--train-file", type=Path,
+                        help="override the MLM text file (used for smoke runs)")
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=2e-5)

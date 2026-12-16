@@ -179,13 +179,18 @@ def mask_language_batch(
     return masked_inputs, labels
 
 
-def retrieval_metrics(similarities, k=5):
-    """Return one-way paired retrieval Recall@k and mean reciprocal rank."""
+def retrieval_ranks(similarities):
+    """Return the 1-based rank of each query's paired candidate."""
     if similarities.ndim != 2 or similarities.shape[0] != similarities.shape[1]:
         raise ValueError("similarities must be a square query-by-candidate matrix")
     order = similarities.argsort(dim=1, descending=True)
     expected = torch.arange(similarities.shape[0], device=similarities.device)
-    ranks = (order == expected[:, None]).nonzero(as_tuple=False)[:, 1] + 1
+    return (order == expected[:, None]).nonzero(as_tuple=False)[:, 1] + 1
+
+
+def retrieval_metrics(similarities, k=5):
+    """Return one-way paired retrieval Recall@k and mean reciprocal rank."""
+    ranks = retrieval_ranks(similarities)
     return {
         f"recall_at_{k}": (ranks <= k).float().mean().item(),
         "mrr": ranks.float().reciprocal().mean().item(),

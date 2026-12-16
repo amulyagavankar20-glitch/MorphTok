@@ -1,7 +1,10 @@
+import csv
 import json
+
+import numpy as np
 from types import SimpleNamespace
 
-from scripts.aggregate_encoder import aggregate, paired_bootstrap_interval
+from scripts.aggregate_encoder import aggregate, paired_bootstrap_interval, per_query_scores
 from scripts.run_encoder_ablation import run_ablation
 
 
@@ -41,8 +44,17 @@ def test_ablation_runner_finishes_all_validation_before_test(tmp_path):
     )
 
 
-def _write_run(path, variant, seed, score, parameters):
+def _write_run(path, variant, seed, score, parameters, ranks=None):
     path.mkdir(parents=True, exist_ok=True)
+    ranks = ranks if ranks is not None else [1, 2, 7, 1, 3, 9, 1, 2]
+    with (path / "predictions.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=(
+            "split", "row_index", "gold_label", "predicted_label", "confidence", "rank"))
+        writer.writeheader()
+        for split in ("val", "test"):
+            for index, rank in enumerate(ranks):
+                writer.writerow({"split": split, "row_index": index, "gold_label": index,
+                                 "predicted_label": index, "confidence": "0.5", "rank": rank})
     metrics = {
         "variant": variant,
         "config": {"seed": seed},
@@ -89,9 +101,20 @@ def test_aggregate_generates_seeded_validation_and_test_report(tmp_path):
     assert "earlier two-step smoke run" in report
 
 
-def test_paired_bootstrap_interval_is_deterministic():
-    first = paired_bootstrap_interval([0.1, 0.2, 0.3], iterations=500)
-    second = paired_bootstrap_interval([0.1, 0.2, 0.3], iterations=500)
+def test_paired_bootstrap_is_deterministic_and_paired():
+    first = np.array([1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0])
+    second = np.array([0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    one = paired_bootstrap_interval(first, second, iterations=1000)
+    two = paired_bootstrap_interval(first, second, iterations=1000)
 
-    assert first == second
-    assert first[0] <= first[1]
+    assert one == two
+    assert one[0] == 0.375
+    assert 0 < one[1][0] <= one[1][1]
+    flat = paired_bootstrap_interval(first, first, iterations=1000)
+    assert flat == (0.0, (0.0, 0.0))
+
+
+def test_per_query_scores_from_ranks():
+    ranks = np.array([1, 2, 5, 6])
+    assert per_query_scores(ranks, "recall_at_5").tolist() == [1, 1, 1, 0]
+    assert per_query_scores(ranks, "mrr").tolist() == [1, 0.5, 0.2, 1 / 6]

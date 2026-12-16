@@ -26,6 +26,7 @@ from morphex.xlmr import (
     mean_pool,
     mask_language_batch,
     retrieval_metrics,
+    retrieval_ranks,
     symmetric_contrastive_loss,
 )
 
@@ -102,7 +103,7 @@ def write_predictions(path, rows):
             temporary_path = Path(temporary.name)
             writer = csv.DictWriter(
                 temporary,
-                fieldnames=("split", "row_index", "gold_label", "predicted_label", "confidence"),
+                fieldnames=("split", "row_index", "gold_label", "predicted_label", "confidence", "rank"),
             )
             writer.writeheader()
             writer.writerows(rows)
@@ -231,6 +232,7 @@ def evaluate_retrieval_with_predictions(
     )
     similarities = queries @ candidates.T
     metrics = retrieval_metrics(similarities)
+    ranks = retrieval_ranks(similarities).tolist()
     probabilities = similarities.softmax(dim=1)
     predicted = probabilities.argmax(dim=1).tolist()
     confidence = probabilities.max(dim=1).values.tolist()
@@ -241,6 +243,7 @@ def evaluate_retrieval_with_predictions(
             "gold_label": index,
             "predicted_label": predicted[index],
             "confidence": f"{confidence[index]:.8f}",
+            "rank": ranks[index],
         }
         for index in range(len(predicted))
     ]

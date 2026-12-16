@@ -1,10 +1,12 @@
 """Aggregate completed encoder ablation runs into a generated Markdown report."""
 
 import argparse
+import csv
 import json
-import random
 import statistics
 from pathlib import Path
+
+import numpy as np
 
 
 CONDITIONS = ("E0", "E1", "E2", "E3")
@@ -26,18 +28,36 @@ def load_run(results_dir, variant, seed):
     return result
 
 
-def paired_bootstrap_interval(differences, iterations=10_000, seed=20261216):
-    if not differences:
-        raise ValueError("at least one paired difference is required")
-    rng = random.Random(seed)
-    means = [
-        statistics.mean(rng.choices(differences, k=len(differences)))
-        for _ in range(iterations)
-    ]
-    means.sort()
-    low = means[int(0.025 * iterations)]
-    high = means[min(iterations - 1, int(0.975 * iterations))]
-    return low, high
+def load_ranks(results_dir, variant, seed, split):
+    path = Path(results_dir) / f"{variant}_seed{seed}" / "predictions.csv"
+    if not path.is_file():
+        raise FileNotFoundError(f"missing predictions: {path}")
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = [row for row in csv.DictReader(stream) if row["split"] == split]
+    if not rows or "rank" not in rows[0]:
+        raise ValueError(f"no {split} ranks in {path}; rerun with the current adapt_xlmr.py")
+    rows.sort(key=lambda row: int(row["row_index"]))
+    return np.array([int(row["rank"]) for row in rows])
+
+
+def per_query_scores(ranks, metric):
+    return (ranks <= 5).astype(float) if metric == "recall_at_5" else 1.0 / ranks
+
+
+def paired_bootstrap_interval(first, second, iterations=10_000, seed=20261216):
+    """Paired percentile bootstrap over queries for mean(first - second)."""
+    first, second = np.asarray(first, float), np.asarray(second, float)
+    if first.shape != second.shape or first.ndim != 1 or not len(first):
+        raise ValueError("paired score arrays must be equal-length and non-empty")
+    difference = first - second
+    rng = np.random.default_rng(seed)
+    means = np.empty(iterations)
+    for start in range(0, iterations, 500):
+        count = min(500, iterations - start)
+        indices = rng.integers(0, len(difference), size=(count, len(difference)))
+        means[start:start + count] = difference[indices].mean(axis=1)
+    low, high = np.percentile(means, [2.5, 97.5])
+    return float(difference.mean()), (float(low), float(high))
 
 
 def mean_sd(values):
@@ -80,21 +100,28 @@ def aggregate(results_dir, output_path, seeds=(42, 43, 44), bootstrap_iterations
         if len(set(counts)) != 1:
             raise ValueError(f"trainable-parameter count varies across seeds for {condition}")
 
-    comparison_intervals = {}
-    for metric in METRICS:
-        for comparator in ("E2", "E1"):
-            differences = [
-                values["E3"]["validation"][metric][index]
-                - values[comparator]["validation"][metric][index]
-                for index in range(len(seeds))
+    comparison_intervals = {"validation": {}, "test": {}}
+    for split, ranks_split in (("validation", "val"), ("test", "test")):
+        ranks = {
+            condition: [
+                load_ranks(results_dir, VARIANTS[condition], seed, ranks_split)
+                for seed in seeds
             ]
-            interval = paired_bootstrap_interval(
-                differences, bootstrap_iterations,
-                seed=20261216 + len(comparison_intervals),
-            )
-            comparison_intervals[(metric, comparator)] = (
-                statistics.mean(differences), interval
-            )
+            for condition in VARIANTS
+        }
+        for metric in METRICS:
+            scores = {
+                condition: np.mean(
+                    [per_query_scores(seed_ranks, metric) for seed_ranks in ranks[condition]],
+                    axis=0,
+                )
+                for condition in VARIANTS
+            }
+            for index, comparator in enumerate(("E2", "E1")):
+                comparison_intervals[split][(metric, comparator)] = paired_bootstrap_interval(
+                    scores["E3"], scores[comparator], bootstrap_iterations,
+                    seed=20261216 + index,
+                )
 
     lines = [
         "# Encoder ablation results",
@@ -121,15 +148,18 @@ def aggregate(results_dir, output_path, seeds=(42, 43, 44), bootstrap_iterations
         "",
         "## Paired validation differences",
         "",
-        "Intervals are paired bootstrap percentile 95% intervals across seeds. "
-        "A difference is marked significant only when its interval excludes zero.",
+        "Per-query paired bootstrap (10,000 resamples of validation queries, "
+        "identical indices for both conditions, scores averaged over seeds); "
+        "percentile 95% intervals. A difference is marked significant only when "
+        "its interval excludes zero. Intervals reflect query sampling, not seed "
+        "variance; see the per-seed SD in the table above.",
         "",
         "| Difference | Metric | Mean difference | Paired bootstrap 95% interval | Significant |",
         "|---|---|---:|---:|---|",
     ])
     for metric in METRICS:
         for comparator in ("E2", "E1"):
-            mean_difference, (low, high) = comparison_intervals[(metric, comparator)]
+            mean_difference, (low, high) = comparison_intervals["validation"][(metric, comparator)]
             significant = "yes" if low > 0 or high < 0 else "no"
             lines.append(
                 f"| E3 - {comparator} | {metric} | {mean_difference:+.4f} | "
@@ -153,13 +183,30 @@ def aggregate(results_dir, output_path, seeds=(42, 43, 44), bootstrap_iterations
 
     lines.extend([
         "",
+        "Test differences (descriptive, same paired bootstrap over test queries):",
+        "",
+        "| Difference | Metric | Mean difference | Paired bootstrap 95% interval |",
+        "|---|---|---:|---:|",
+    ])
+    for metric in METRICS:
+        for comparator in ("E2", "E1"):
+            mean_difference, (low, high) = comparison_intervals["test"][(metric, comparator)]
+            lines.append(
+                f"| E3 - {comparator} | {metric} | {mean_difference:+.4f} | "
+                f"[{low:+.4f}, {high:+.4f}] |"
+            )
+
+    lines.extend([
+        "",
         "## Interpretation and caveats",
         "",
         "E0 is untouched XLM-R with its original tokenizer. E1 uses the original "
         "tokenizer with contrastive training; E2 and E3 use the BPE and MorpheX "
         "vocabulary swaps with the same training protocol. Only an E3-minus-E2 "
         "interval excluding zero supports a tokenizer difference under this setup; "
-        "an interval including zero is inconclusive.",
+        "an interval including zero is inconclusive. E1 also trains the full original "
+        "embedding matrix, so it has far more trainable parameters than E2 and E3 "
+        "(see the table); E3 vs E2 is the size-matched tokenizer comparison.",
         "",
         "An earlier two-step smoke run inspected the PHINC test split before test "
         "evaluation became opt-in and before shared normalization was enforced. "
