@@ -1,9 +1,18 @@
 # Brief for the coding assistant (read this fully before any step)
 
 Project: MorpheX, a morphology-aware tokenizer for Roman Hinglish, an adapted XLM-R
-encoder, and a retail-support intent classifier. Owner works on Windows, PowerShell, `uv`,
-RTX 4050 laptop GPU. Run Python with
-`uv run --python .\.venv\Scripts\python.exe python ...`.
+encoder, and a retail-support intent classifier. Owner works on Windows, PowerShell, `uv`.
+Run local Python with `uv run --python .\.venv\Scripts\python.exe python ...`.
+
+## Compute: training happens on Google Colab only
+All training and fine-tuning (encoder adaptation, intent fine-tuning, QLoRA, Whisper) runs on
+Colab (assume a 16 GB T4; sessions disconnect without warning). The local machine is for code,
+tests, data preparation, tiny smoke runs (a few steps) and aggregation. Every script meant for
+Colab must: accept `--output-dir`; write `metrics.json` after each finished run; skip runs that
+are already finished; resume after a disconnect; record torch version and GPU in its metrics;
+use fixed seeds; keep large checkpoints on Drive, never in Git. Small result files (metrics, and
+predictions as row index, gold label, predicted label, confidence, with no text) go in a tracked
+`results/` folder.
 
 ## What exists (check the code, do not trust this list blindly)
 - Tokenizers: `morphex/bpe.py`, `morphex/segment.py`, `morphex/romanize.py` (shared
@@ -31,8 +40,8 @@ RTX 4050 laptop GPU. Run Python with
 6. **Git hygiene:** never commit `data/`, `artifacts/`, checkpoints or the noise model (derived
    from non-commercial data). Run the full test suite and check its exit code before every
    commit. Small commits, one step each, docs updated in the same commit.
-7. Stay inside the 6 GB GPU: fp16, gradient checkpointing, small batches. If something does not
-   fit, report it instead of silently changing the setup.
+7. Training only on Colab (see above). If something does not fit a 16 GB GPU, report it instead
+   of silently changing the setup.
 8. Do not write human test data (step 4) yourself. It must come from the owner.
 
 ## Steps (do one at a time, then stop and report)
@@ -47,13 +56,26 @@ RTX 4050 laptop GPU. Run Python with
   that it does not isolate the tokenizer until step 1 is done.
 Done when: README commands run as written; tests pass.
 
+### Step 0b: Colab workflow (build once, reuse for every training step)
+- `scripts/make_colab_bundle.py`: zips only what Colab needs, with a manifest of sha256 hashes
+  and sizes: both 16K tokenizer files, `data/frozen/tokenizer_dev_train_only.parquet`,
+  `data/frozen/semantics/*`, `data/retail/*`. Never the 3.8 GB corpus. Fail if over 500 MB.
+- `notebooks/colab_runner.ipynb`: mount Drive; install pinned requirements; clone the private repo
+  with a read-only GitHub token from Colab Secrets; unzip the bundle from Drive and verify hashes;
+  run a command list set in one cell; zip `results/` to Drive when done.
+- `scripts/import_colab_results.py`: unzips a downloaded `results.zip` into `results/` and refuses
+  to overwrite a finished run with different config hashes.
+Done when: a dry run of the bundle works locally and the notebook cells are consistent with the
+real script paths.
+
 ### Step 1: encoder ablation (the missing control)
 Current result (Recall@5 0.37 to 0.66) mixes two effects: contrastive training and the tokenizer.
 Conditions, all with the same normalized text, steps, batch size, learning rate and seeds 42, 43, 44:
 - E0: untouched XLM-R, original tokenizer, no training (exists).
 - E1: original XLM-R tokenizer plus the same contrastive training. Add `--variant xlmr` to
-  `scripts/adapt_xlmr.py` (no vocabulary swap). Embedding training may not fit 6 GB; if so, train
-  the last layer only for E1 and record the trainable-parameter count for every condition.
+  `scripts/adapt_xlmr.py` (no vocabulary swap). Use the same training protocol as E2 and E3 (embeddings plus last layer) if it fits a Colab
+  GPU; if not, train the last layer only for every condition. Record the trainable-parameter count
+  for every condition.
 - E2: BPE 16K swap plus the same training (`--variant bpe`).
 - E3: MorpheX 16K swap plus the same training (`--variant morphex`).
 Deliver `scripts/run_encoder_ablation.py` (runs all, skips finished runs) and
@@ -80,6 +102,10 @@ files. The existing `test_noisy_*` files must stay byte-identical: record their 
   confidence threshold that reaches 95% precision on validation, with coverage on test.
 - Save per-example predictions. `scripts/aggregate_intent.py` writes `docs/intent-results.md` with
   mean and standard deviation, and paired bootstrap intervals for MorpheX minus BPE in every cell.
+Fast profile (use this first, it keeps Colab time short): for the frozen-encoder mode, embed every
+train, validation and test text once per encoder, cache the vectors, and train the head on the
+cache (seconds per run). Run the last-layer fine-tuning mode only for 10 per intent and all rows,
+3 seeds. Add the remaining regimes only if time allows.
 Done when: the table exists for every regime and test set, and the doc says where MorpheX does not
 help.
 
@@ -118,9 +144,9 @@ The chat model uses its own tokenizer, so it does not test MorpheX. It is the ap
   spelling noise applied to customer turns. The owner reviews a 10% sample. Keep a separate
   held-out prompt set of about 100 (the owner's human test messages are the best source).
 - Model: a 1B to 2B instruct model such as Qwen2.5-1.5B-Instruct or a Gemma 2B variant. Check the
-  licence first. 4-bit QLoRA with PEFT and bitsandbytes, sequence length 256, batch 1 to 2 with
-  gradient accumulation. If bitsandbytes does not work on this Windows setup, report it and
-  propose Colab. Do not silently change the model size.
+  licence first. 4-bit QLoRA with PEFT and bitsandbytes on Colab, sequence length 256, small batch with
+  gradient accumulation. Up to about 3B parameters fits a T4. Do not silently change the model
+  size.
 - The model must never invent order details. Facts (status, dates, amounts) come from the backend
   stub and are inserted into the prompt; if the reply contradicts them or breaks a simple rule
   check, fall back to the step 5 template.
@@ -132,8 +158,8 @@ Done when: results doc exists with the blind ratings, and the fallback path is t
 - First list candidate open Hindi-English code-switched speech datasets with their licences and
   transcript scripts, and wait for the owner to choose. Do not download before that.
 - Transcripts become Roman Hinglish with `normalize_hinglish`. Hold out speakers for validation
-  and test. Whisper-small with fp16, gradient checkpointing and small batches (or LoRA), within
-  6 GB.
+  and test. Whisper-small with fp16, gradient checkpointing and small batches (or LoRA), on
+  Colab.
 - Evaluate word error rate before and after on held-out speakers and on the owner's 50 clips, clean
   and with added noise at a fixed signal-to-noise ratio. Also report intent accuracy from speech
   against typed text.
