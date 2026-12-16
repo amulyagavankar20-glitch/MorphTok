@@ -100,7 +100,7 @@ FastAPI `/predict` returning normalized text, tokens from BPE and MorpheX side b
 confidence and reply; a small web page ("Research Mode") showing the same. Dockerfile. Do not store
 user text by default. Smoke test with the demo and a screenshot in `docs/`.
 
-### Step 7: voice (optional)
+### Step 7: voice baseline (needed before step 10)
 Pretrained Whisper, no fine-tuning: audio to text, then `normalize_hinglish`, then the classifier.
 Measure word error rate on about 50 clips the owner records (clean and noisy). Report intent
 accuracy from speech against typed text.
@@ -111,8 +111,33 @@ noise model derives from L3Cube-TN, the retail set is MIT and synthetic, Bitext 
 used. List limits: synthetic training data, 141-word boundary test labelled by a model, small test
 sets. Add a reproduction guide with seeds and hashes.
 
-### Not now
-Fine-tuned chat LLM (QLoRA) and Whisper fine-tuning. Only start when the owner asks.
+### Step 9: chat model (phase 7, after steps 0 to 6 are done and reviewed)
+The chat model uses its own tokenizer, so it does not test MorpheX. It is the application layer.
+- Data: none exists. Build 1,500 to 3,000 synthetic Hinglish retail dialogues (customer message,
+  then reply) from the 13 intents and the step 5 templates, with seeded variety and the learned
+  spelling noise applied to customer turns. The owner reviews a 10% sample. Keep a separate
+  held-out prompt set of about 100 (the owner's human test messages are the best source).
+- Model: a 1B to 2B instruct model such as Qwen2.5-1.5B-Instruct or a Gemma 2B variant. Check the
+  licence first. 4-bit QLoRA with PEFT and bitsandbytes, sequence length 256, batch 1 to 2 with
+  gradient accumulation. If bitsandbytes does not work on this Windows setup, report it and
+  propose Colab. Do not silently change the model size.
+- The model must never invent order details. Facts (status, dates, amounts) come from the backend
+  stub and are inserted into the prompt; if the reply contradicts them or breaks a simple rule
+  check, fall back to the step 5 template.
+- Evaluate: untuned against tuned on the fixed prompts, rated blind by the owner (correctness,
+  natural Hinglish, safe), plus the rule checks. Report both.
+Done when: results doc exists with the blind ratings, and the fallback path is tested.
+
+### Step 10: speech fine-tuning (phase 8, after step 7 gives a baseline)
+- First list candidate open Hindi-English code-switched speech datasets with their licences and
+  transcript scripts, and wait for the owner to choose. Do not download before that.
+- Transcripts become Roman Hinglish with `normalize_hinglish`. Hold out speakers for validation
+  and test. Whisper-small with fp16, gradient checkpointing and small batches (or LoRA), within
+  6 GB.
+- Evaluate word error rate before and after on held-out speakers and on the owner's 50 clips, clean
+  and with added noise at a fixed signal-to-noise ratio. Also report intent accuracy from speech
+  against typed text.
+Done when: before and after word error rates are in a generated doc with the caveats.
 
 ## Report format after each step
 Commit hash, tests run and their exit code, the exact commands the owner should run, the paths of
