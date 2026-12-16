@@ -12,7 +12,12 @@ from morphex.xlmr import (
     mask_language_batch,
     retrieval_metrics,
 )
-from scripts.adapt_xlmr import load_pairs
+from scripts.adapt_xlmr import (
+    OriginalTokenizerAdapter,
+    load_pairs,
+    sync_results,
+    write_predictions,
+)
 
 
 def test_hinglish_encoder_tokenizer_adds_and_preserves_special_tokens():
@@ -39,6 +44,39 @@ def test_mlm_masking_never_selects_special_tokens():
     assert masked[0, 0].item() == 2
     assert masked[0, 3].item() == 3
     assert masked[0, 4].item() == 0
+
+
+def test_mlm_masking_excludes_nonstandard_special_token_ids():
+    input_ids = torch.tensor([[2, 11, 5, 6]])
+    masked, labels = mask_language_batch(
+        input_ids,
+        vocab_size=12,
+        mask_id=11,
+        probability=1.0,
+        special_ids=(0, 1, 2, 3, 11),
+    )
+
+    assert labels[0, 0].item() == -100
+    assert labels[0, 1].item() == -100
+    assert (labels[0, 2:] != -100).all()
+    assert masked[0, 0].item() == 2
+    assert masked[0, 1].item() == 11
+
+
+def test_original_tokenizer_adapter_normalizes_and_applies_special_tokens():
+    class FakeTokenizer:
+        def encode(self, text, **kwargs):
+            self.received = (text, kwargs)
+            return [0, 7, 2]
+
+    tokenizer = FakeTokenizer()
+    adapter = OriginalTokenizerAdapter(tokenizer)
+
+    assert adapter.encode("  HI\u00a0there ", max_length=8) == [0, 7, 2]
+    assert tokenizer.received == (
+        "hi there",
+        {"add_special_tokens": True, "truncation": True, "max_length": 8},
+    )
 
 
 def test_retrieval_metrics_use_diagonal_pair_matches():
@@ -147,3 +185,32 @@ def test_contrastive_parameter_setup_freezes_mlm_transform():
     assert model.roberta.embeddings.word_embeddings.weight.requires_grad
     assert not model.lm_head.dense.weight.requires_grad
     assert not model.lm_head.layer_norm.weight.requires_grad
+
+
+def test_result_export_copies_metrics_and_text_free_predictions(tmp_path):
+    output_dir = tmp_path / "checkpoint-run"
+    output_dir.mkdir()
+    (output_dir / "metrics.json").write_text(
+        '{"config_hash":"abc"}', encoding="utf-8"
+    )
+    write_predictions(
+        output_dir / "predictions.csv",
+        [{
+            "split": "val",
+            "row_index": 0,
+            "gold_label": 0,
+            "predicted_label": 1,
+            "confidence": "0.75",
+        }],
+    )
+
+    sync_results(output_dir, tmp_path / "results", "run-42")
+    result_dir = tmp_path / "results" / "run-42"
+
+    assert (result_dir / "metrics.json").read_text(encoding="utf-8") == (
+        '{"config_hash":"abc"}'
+    )
+    predictions = (result_dir / "predictions.csv").read_text(encoding="utf-8")
+    assert "row_index,gold_label,predicted_label,confidence" in predictions
+    assert "text" not in predictions
+    assert "hi there" not in predictions

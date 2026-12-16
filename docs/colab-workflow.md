@@ -33,28 +33,47 @@ Drive, clones the repository without putting the token in the remote URL,
 installs the exact package versions from `requirements-colab.txt`, and verifies
 all bundle hashes before extracting its data.
 
-Set `COMMANDS` in its one command-list cell. Use a distinct run output directory
-for each configuration and put large checkpoints under Drive, for example:
+The notebook's `COMMANDS` cell is configured for the Step 1 encoder ablation.
+The runner executes all validation configurations first and evaluates the frozen
+test split only after those have finished. It computes the untouched E0 test
+baseline once and reuses that saved metric for the trained conditions. It uses
+seeds 42, 43, and 44, the
+same 500 steps, batch size 32, learning rate `2e-5`, and one unfrozen final
+transformer layer for E1/E2/E3. Set `--output-root` to a persistent Drive
+directory; each variant/seed gets its own checkpoint subdirectory.
 
 ```python
 COMMANDS = [[
-    "python", "scripts/adapt_xlmr.py",
-    "--variant", "morphex",
-    "--objective", "contrastive",
+    "python", "scripts/run_encoder_ablation.py",
+    "--output-root", "/content/drive/MyDrive/MorpheX/artifacts/encoder-ablation",
+    "--results-dir", "results",
     "--max-steps", "500",
     "--batch-size", "32",
     "--learning-rate", "2e-5",
-    "--contrastive-temperature", "0.05",
-    "--seed", "42",
-    "--output-dir",
-    "/content/drive/MyDrive/MorpheX/artifacts/encoder/morphex_contrastive_seed42",
+    "--temperature", "0.05",
+    "--max-length", "128",
+    "--unfreeze-last-layers", "1",
+], [
+    "python", "scripts/aggregate_encoder.py",
+    "--results-dir", "results",
+    "--output", "/content/drive/MyDrive/MorpheX/encoder-ablation.md",
 ]]
 ```
 
-When all configured commands succeed, the final cell zips `results/` to
+Every adaptation run writes only `metrics.json` and a text-free `predictions.csv`
+to `results/<variant>_seed<seed>/`; full checkpoints remain under `--output-root`
+on Drive. If Colab disconnects, rerun the same commands to resume incomplete
+training and skip finished runs. When all configured commands succeed, the final
+cell zips `results/` to
 `MyDrive/MorpheX/results.zip`. Keep result metrics and predictions small; saved
 predictions must contain row index, gold label, predicted label, and confidence,
 not source text. Do not put checkpoints or data in the tracked `results/` folder.
+
+The aggregate command writes `encoder-ablation.md` directly to Drive. The report
+includes validation means and standard deviations, trainable-parameter counts,
+paired bootstrap intervals for E3 minus E2/E1, and descriptive test metrics.
+It marks differences significant only when the interval excludes zero and
+repeats the prior smoke-run caveat.
 
 ## Import results locally
 

@@ -1,10 +1,12 @@
 """Vocabulary-swap and low-VRAM XLM-RoBERTa adaptation."""
 
 import argparse
+import csv
 import hashlib
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 from collections import Counter
@@ -26,6 +28,21 @@ from morphex.xlmr import (
     retrieval_metrics,
     symmetric_contrastive_loss,
 )
+
+
+class OriginalTokenizerAdapter:
+    def __init__(self, tokenizer):
+        self.tokenizer = tokenizer
+
+    def encode(self, text, max_length):
+        if max_length < 2:
+            raise ValueError("max_length must leave room for special tokens")
+        return self.tokenizer.encode(
+            normalize_hinglish(text),
+            add_special_tokens=True,
+            truncation=True,
+            max_length=max_length,
+        )
 
 
 def sha256_file(path):
@@ -57,6 +74,64 @@ def run_config_hash(config):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def tokenizer_fingerprint(tokenizer):
+    vocabulary = tokenizer.get_vocab()
+    special_ids = {
+        name: getattr(tokenizer, name, None)
+        for name in (
+            "pad_token_id", "unk_token_id", "bos_token_id",
+            "eos_token_id", "mask_token_id",
+        )
+    }
+    payload = json.dumps(
+        {"vocabulary": vocabulary, "special_ids": special_ids},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def write_predictions(path, rows):
+    path = Path(path)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", newline="", prefix="predictions-", suffix=".tmp",
+            dir=path.parent, delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            writer = csv.DictWriter(
+                temporary,
+                fieldnames=("split", "row_index", "gold_label", "predicted_label", "confidence"),
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        os.replace(temporary_path, path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def sync_results(output_dir, results_dir, run_name):
+    output_dir, results_dir = Path(output_dir), Path(results_dir)
+    metrics_path = output_dir / "metrics.json"
+    predictions_path = output_dir / "predictions.csv"
+    if not metrics_path.is_file() or not predictions_path.is_file():
+        raise FileNotFoundError("finished run must contain metrics.json and predictions.csv")
+
+    result_dir = results_dir / run_name
+    existing_metrics = result_dir / "metrics.json"
+    if existing_metrics.exists():
+        existing = json.loads(existing_metrics.read_text(encoding="utf-8"))
+        current = json.loads(metrics_path.read_text(encoding="utf-8"))
+        if existing.get("config_hash") != current.get("config_hash"):
+            raise ValueError(f"refusing to overwrite result run with a different config: {result_dir}")
+    result_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(metrics_path, result_dir / "metrics.json")
+    shutil.copy2(predictions_path, result_dir / "predictions.csv")
+
+
 def load_texts(path, column):
     return [
         normalize_hinglish(text or "")
@@ -75,6 +150,8 @@ def load_pairs(path):
 
 
 def build_tokenizer(tokenizer_path, variant, training_texts):
+    if variant == "xlmr":
+        raise ValueError("the original tokenizer is loaded from the base model")
     data = json.loads(Path(tokenizer_path).read_text(encoding="utf-8"))
     if variant == "morphex":
         counts = Counter(
@@ -142,9 +219,99 @@ def evaluate_retrieval(model, hinglish, english, tokenizer, batch_size, max_leng
     return retrieval_metrics(queries @ candidates.T)
 
 
+def evaluate_retrieval_with_predictions(
+    model, hinglish, english, tokenizer, batch_size, max_length, device,
+    split, custom=False,
+):
+    queries = embed_texts(
+        model, hinglish, tokenizer, batch_size, max_length, device, custom
+    )
+    candidates = embed_texts(
+        model, english, tokenizer, batch_size, max_length, device, custom
+    )
+    similarities = queries @ candidates.T
+    metrics = retrieval_metrics(similarities)
+    probabilities = similarities.softmax(dim=1)
+    predicted = probabilities.argmax(dim=1).tolist()
+    confidence = probabilities.max(dim=1).values.tolist()
+    predictions = [
+        {
+            "split": split,
+            "row_index": index,
+            "gold_label": index,
+            "predicted_label": predicted[index],
+            "confidence": f"{confidence[index]:.8f}",
+        }
+        for index in range(len(predicted))
+    ]
+    return metrics, predictions
+
+
+def extend_finished_run_with_test(
+    metrics_path, config_hash, args, model_tokenizer, source_tokenizer,
+    device, max_length,
+):
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    if metrics.get("config_hash") != config_hash:
+        raise ValueError(f"finished run has a different config hash: {metrics_path}")
+    if metrics.get("test_split_included"):
+        sync_results(args.output_dir, args.results_dir, args.output_dir.name)
+        return
+
+    from transformers import AutoModelForMaskedLM
+
+    pairs = load_pairs(args.semantics_dir / "test.parquet")
+    hinglish, english = [pair[0] for pair in pairs], [pair[1] for pair in pairs]
+    adapted_model = AutoModelForMaskedLM.from_pretrained(args.output_dir).to(device)
+    if args.baseline_metrics:
+        baseline_result = json.loads(
+            args.baseline_metrics.read_text(encoding="utf-8")
+        )
+        current_test_hash = sha256_file(args.semantics_dir / "test.parquet")
+        baseline_config = baseline_result.get("config", {})
+        if (baseline_result.get("variant") != "xlmr"
+                or not baseline_result.get("test_split_included")
+                or baseline_config.get("base_model") != args.base_model
+                or baseline_config.get("max_length") != max_length
+                or baseline_result.get("semantics", {}).get("test") != current_test_hash):
+            raise ValueError(
+                f"baseline metrics do not match this ablation's final evaluation: "
+                f"{args.baseline_metrics}"
+            )
+        baseline_metrics = baseline_result["retrieval"]["untouched_xlmr"]["test"]
+    else:
+        baseline_model = AutoModelForMaskedLM.from_pretrained(args.base_model).base_model.to(device)
+        baseline_metrics = evaluate_retrieval(
+            baseline_model, hinglish, english, source_tokenizer,
+            8, max_length, device,
+        )
+        del baseline_model
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+    adapted_metrics, predictions = evaluate_retrieval_with_predictions(
+        adapted_model.base_model,
+        hinglish, english, model_tokenizer, 8, max_length, device,
+        "test", custom=args.variant != "xlmr",
+    )
+    metrics["retrieval"]["untouched_xlmr"]["test"] = baseline_metrics
+    metrics["retrieval"]["adapted"]["test"] = adapted_metrics
+    metrics["test_split_included"] = True
+    existing_rows = []
+    predictions_path = args.output_dir / "predictions.csv"
+    if predictions_path.exists():
+        with predictions_path.open(encoding="utf-8", newline="") as stream:
+            existing_rows = [
+                row for row in csv.DictReader(stream) if row.get("split") != "test"
+            ]
+    write_predictions(predictions_path, existing_rows + predictions)
+    metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    sync_results(args.output_dir, args.results_dir, args.output_dir.name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("bpe", "morphex"), default="morphex")
+    parser.add_argument("--variant", choices=("xlmr", "bpe", "morphex"), default="morphex")
     parser.add_argument("--objective", choices=("contrastive", "mlm"), default="contrastive")
     parser.add_argument("--tokenizer", type=Path)
     parser.add_argument("--base-model", default="FacebookAI/xlm-roberta-base")
@@ -155,6 +322,9 @@ def main():
     parser.add_argument("--evaluate-test", action="store_true",
                         help="include the held-out test split; use only for a final run")
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--results-dir", type=Path, default=Path("results"))
+    parser.add_argument("--baseline-metrics", type=Path,
+                        help="reuse the single E0 test evaluation from a completed xlmr run")
     parser.add_argument("--max-steps", type=int, default=1000)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--gradient-accumulation-steps", type=int)
@@ -190,15 +360,16 @@ def main():
         parser.error("--unfreeze-last-layers cannot be negative")
     if args.checkpoint_every < 1:
         parser.error("--checkpoint-every must be positive")
-    args.tokenizer = args.tokenizer or Path(
-        "artifacts/morphex_norm16k/tokenizer.json"
-        if args.variant == "morphex"
-        else "artifacts/bpe_norm16k/tokenizer.json"
-    )
+    if args.variant != "xlmr":
+        args.tokenizer = args.tokenizer or Path(
+            "artifacts/morphex_norm16k/tokenizer.json"
+            if args.variant == "morphex"
+            else "artifacts/bpe_norm16k/tokenizer.json"
+        )
     args.output_dir = args.output_dir or Path(
         f"artifacts/encoder/xlmr_{args.variant}_{args.objective}"
     )
-    if not args.tokenizer.is_file():
+    if args.variant != "xlmr" and not args.tokenizer.is_file():
         parser.error(f"tokenizer file does not exist: {args.tokenizer}")
 
     from transformers import AutoModel, AutoModelForMaskedLM, AutoTokenizer
@@ -217,8 +388,17 @@ def main():
     train_texts = [text for text in train_texts if text]
     if not train_texts:
         parser.error(f"no non-empty training text found in {args.train_file}")
-    tokenizer = build_tokenizer(args.tokenizer, args.variant, train_texts)
     source_tokenizer = AutoTokenizer.from_pretrained(args.base_model)
+    custom_tokenizer = None
+    if args.variant == "xlmr":
+        batch_tokenizer = OriginalTokenizerAdapter(source_tokenizer)
+        evaluation_tokenizer = source_tokenizer
+        tokenizer_hash = tokenizer_fingerprint(source_tokenizer)
+    else:
+        custom_tokenizer = build_tokenizer(args.tokenizer, args.variant, train_texts)
+        batch_tokenizer = custom_tokenizer
+        evaluation_tokenizer = custom_tokenizer
+        tokenizer_hash = sha256_file(args.tokenizer)
 
     training_pairs = []
     if args.objective == "contrastive":
@@ -250,10 +430,13 @@ def main():
     config = {
         "base_model": args.base_model,
         "variant": args.variant,
-        "tokenizer_sha256": sha256_file(args.tokenizer),
+        "tokenizer_sha256": tokenizer_hash,
         "training_data_sha256": sha256_file(training_data_path),
         "tokenizer_training_data_sha256": sha256_file(args.train_file),
-        "semantics": semantic_hashes,
+        "semantics": {
+            split: digest for split, digest in semantic_hashes.items()
+            if split != "test"
+        },
         "seed": args.seed,
         "objective": args.objective,
         "max_steps": args.max_steps,
@@ -274,7 +457,16 @@ def main():
         existing = json.loads(metrics_path.read_text(encoding="utf-8"))
         if existing.get("config_hash") != config_hash:
             parser.error(f"finished run has a different config hash: {metrics_path}")
-        print(f"finished run already exists with matching config; skipping: {args.output_dir}")
+        if args.evaluate_test and not existing.get("test_split_included"):
+            extend_finished_run_with_test(
+                metrics_path, config_hash, args, evaluation_tokenizer,
+                source_tokenizer, device,
+                args.max_length,
+            )
+            print(f"added final test evaluation to {args.output_dir}")
+        else:
+            sync_results(args.output_dir, args.results_dir, args.output_dir.name)
+            print(f"finished run already exists with matching config; skipping: {args.output_dir}")
         return
     checkpoint_path = args.output_dir / "training_state.pt"
     for partial in args.output_dir.glob("training-state-*.tmp"):
@@ -293,9 +485,12 @@ def main():
     if device.type == "cuda":
         torch.cuda.empty_cache()
 
-    print("loading XLM-R and initializing the swapped vocabulary...", flush=True)
+    print("loading XLM-R and preparing the encoder...", flush=True)
     model = AutoModelForMaskedLM.from_pretrained(args.base_model)
-    initialize_xlmr_vocabulary(model, source_tokenizer, tokenizer.tokenizer.vocab)
+    if args.variant != "xlmr":
+        initialize_xlmr_vocabulary(
+            model, source_tokenizer, custom_tokenizer.tokenizer.vocab
+        )
     try:
         trainable_parameter_count = configure_trainable_parameters(
             model,
@@ -317,8 +512,8 @@ def main():
     print("evaluating the vocabulary swap before adaptation...", flush=True)
     initial_metrics = {
         split: evaluate_retrieval(
-            model.base_model, pairs[0], pairs[1], tokenizer, 8,
-            args.max_length, device, custom=True,
+            model.base_model, pairs[0], pairs[1], evaluation_tokenizer, 8,
+            args.max_length, device, custom=args.variant != "xlmr",
         )
         for split, pairs in semantics.items()
     }
@@ -364,9 +559,28 @@ def main():
                     for offset in range(args.batch_size)
                 ]
                 inputs, attention_mask = next(make_batches(
-                    batch_texts, tokenizer, args.batch_size, args.max_length, 0, device
+                    batch_texts, batch_tokenizer, args.batch_size, args.max_length,
+                    source_tokenizer.pad_token_id if args.variant == "xlmr" else 0,
+                    device,
                 ))
-                masked, labels = mask_language_batch(inputs, len(tokenizer.ids))
+                vocabulary_size = (
+                    model.config.vocab_size
+                    if args.variant == "xlmr"
+                    else len(custom_tokenizer.ids)
+                )
+                mask_id = (
+                    source_tokenizer.mask_token_id
+                    if args.variant == "xlmr"
+                    else 4
+                )
+                masked, labels = mask_language_batch(
+                    inputs, vocabulary_size, mask_id=mask_id,
+                    special_ids=(
+                        source_tokenizer.all_special_ids
+                        if args.variant == "xlmr"
+                        else (0, 1, 2, 3, 4)
+                    ),
+                )
                 output = model(
                     input_ids=masked, attention_mask=attention_mask, labels=labels
                 )
@@ -380,8 +594,10 @@ def main():
                 paired_texts = [pair[0] for pair in batch_pairs]
                 paired_texts.extend(pair[1] for pair in batch_pairs)
                 input_ids, attention_mask = next(make_batches(
-                    paired_texts, tokenizer, args.batch_size * 2,
-                    args.max_length, 0, device,
+                    paired_texts, batch_tokenizer, args.batch_size * 2,
+                    args.max_length,
+                    source_tokenizer.pad_token_id if args.variant == "xlmr" else 0,
+                    device,
                 ))
                 hidden = model.base_model(
                     input_ids=input_ids, attention_mask=attention_mask
@@ -433,13 +649,14 @@ def main():
                 })
 
     print("evaluating adapted XLM-R retrieval...", flush=True)
-    adapted_metrics = {
-        split: evaluate_retrieval(
-            model.base_model, pairs[0], pairs[1], tokenizer, 8,
-            args.max_length, device, custom=True,
+    adapted_metrics = {}
+    prediction_rows = []
+    for split, pairs in semantics.items():
+        adapted_metrics[split], split_predictions = evaluate_retrieval_with_predictions(
+            model.base_model, pairs[0], pairs[1], evaluation_tokenizer, 8,
+            args.max_length, device, split, custom=args.variant != "xlmr",
         )
-        for split, pairs in semantics.items()
-    }
+        prediction_rows.extend(split_predictions)
     peak_gpu_memory_mb = (
         round(torch.cuda.max_memory_allocated(device) / (1024 * 1024), 1)
         if device.type == "cuda"
@@ -447,15 +664,17 @@ def main():
     )
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    tokenizer.save(args.output_dir / "tokenizer.json")
+    if custom_tokenizer is not None:
+        custom_tokenizer.save(args.output_dir / "tokenizer.json")
     model.save_pretrained(args.output_dir)
     source_tokenizer.save_pretrained(args.output_dir / "source_tokenizer")
+    write_predictions(args.output_dir / "predictions.csv", prediction_rows)
     result = {
         "config_hash": config_hash,
         "config": config,
         "base_model": args.base_model,
         "variant": args.variant,
-        "tokenizer_sha256": sha256_file(args.tokenizer),
+        "tokenizer_sha256": tokenizer_hash,
         "training_data_sha256": sha256_file(training_data_path),
         "tokenizer_training_data_sha256": sha256_file(args.train_file),
         "training_pair_count": len(training_pairs) if training_pairs else None,
@@ -464,24 +683,13 @@ def main():
             for split in semantics
         },
         "test_split_included": args.evaluate_test,
-        "config": {
-            "seed": args.seed,
-            "objective": args.objective,
-            "max_steps": args.max_steps,
-            "batch_size": args.batch_size,
-            "gradient_accumulation_steps": args.gradient_accumulation_steps,
-            "max_length": args.max_length,
-            "learning_rate": args.learning_rate,
-            "gradient_clip_norm": args.gradient_clip_norm,
-            "contrastive_temperature": args.contrastive_temperature,
-            "unfreeze_last_layers": args.unfreeze_last_layers,
+        "training": {
             "trainable_parameters": trainable_parameter_count,
             "total_parameters": total_parameter_count,
-            "frozen_transformer": args.unfreeze_last_layers == 0,
             "trainable": (
-                "embeddings, MLM transform, and selected final layers"
-                if args.objective == "mlm"
-                else "embeddings and selected final layers"
+                "original embeddings and selected final layers"
+                if args.variant == "xlmr"
+                else "swapped embeddings and selected final layers"
             ),
             "precision": "fp16" if use_fp16 else "fp32",
             "peak_gpu_memory_mb": peak_gpu_memory_mb,
@@ -503,6 +711,7 @@ def main():
         json.dumps(result, indent=2), encoding="utf-8"
     )
     checkpoint_path.unlink(missing_ok=True)
+    sync_results(args.output_dir, args.results_dir, args.output_dir.name)
     print(json.dumps(result["retrieval"], indent=2))
 
 

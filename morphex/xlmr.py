@@ -146,9 +146,14 @@ def symmetric_contrastive_loss(hinglish, english, temperature=0.05):
     ) / 2
 
 
-def mask_language_batch(input_ids, vocab_size, mask_id=4, probability=0.15):
-    """Apply BERT-style 80/10/10 MLM masking, excluding all five special IDs."""
-    eligible = input_ids.ge(5)
+def mask_language_batch(
+    input_ids, vocab_size, mask_id=4, probability=0.15, special_ids=(0, 1, 2, 3, 4)
+):
+    """Apply BERT-style 80/10/10 MLM masking, excluding tokenizer special IDs."""
+    special_ids = tuple(special_ids)
+    excluded_set = set(special_ids)
+    excluded = torch.tensor(special_ids, device=input_ids.device)
+    eligible = ~torch.isin(input_ids, excluded)
     selected = (torch.rand(input_ids.shape, device=input_ids.device) < probability) & eligible
     if not selected.any() and eligible.any():
         candidates = eligible.nonzero(as_tuple=False)
@@ -162,9 +167,14 @@ def mask_language_batch(input_ids, vocab_size, mask_id=4, probability=0.15):
     masked_inputs[selected & replacements.lt(0.8)] = mask_id
 
     random_mask = selected & replacements.ge(0.8) & replacements.lt(0.9)
-    random_tokens = torch.randint(
-        5, vocab_size, input_ids.shape, device=input_ids.device
+    allowed_tokens = torch.tensor(
+        [token_id for token_id in range(vocab_size) if token_id not in excluded_set],
+        device=input_ids.device,
     )
+    random_token_indices = torch.randint(
+        len(allowed_tokens), input_ids.shape, device=input_ids.device
+    )
+    random_tokens = allowed_tokens[random_token_indices]
     masked_inputs[random_mask] = random_tokens[random_mask]
     return masked_inputs, labels
 
