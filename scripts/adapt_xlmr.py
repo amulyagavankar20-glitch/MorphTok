@@ -261,11 +261,11 @@ def extend_finished_run_with_test(
         sync_results(args.output_dir, args.results_dir, args.output_dir.name)
         return
 
-    from transformers import AutoModelForMaskedLM
+    from transformers import XLMRobertaForMaskedLM
 
     pairs = load_pairs(args.semantics_dir / "test.parquet")
     hinglish, english = [pair[0] for pair in pairs], [pair[1] for pair in pairs]
-    adapted_model = AutoModelForMaskedLM.from_pretrained(args.output_dir).to(device)
+    adapted_model = XLMRobertaForMaskedLM.from_pretrained(args.output_dir).to(device)
     if args.baseline_metrics:
         baseline_result = json.loads(
             args.baseline_metrics.read_text(encoding="utf-8")
@@ -283,7 +283,7 @@ def extend_finished_run_with_test(
             )
         baseline_metrics = baseline_result["retrieval"]["untouched_xlmr"]["test"]
     else:
-        baseline_model = AutoModelForMaskedLM.from_pretrained(args.base_model).base_model.to(device)
+        baseline_model = XLMRobertaForMaskedLM.from_pretrained(args.base_model).base_model.to(device)
         baseline_metrics = evaluate_retrieval(
             baseline_model, hinglish, english, source_tokenizer,
             8, max_length, device,
@@ -375,7 +375,7 @@ def main():
     if args.variant != "xlmr" and not args.tokenizer.is_file():
         parser.error(f"tokenizer file does not exist: {args.tokenizer}")
 
-    from transformers import AutoModel, AutoModelForMaskedLM, AutoTokenizer
+    from transformers import AutoTokenizer, XLMRobertaForMaskedLM, XLMRobertaModel
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -476,7 +476,7 @@ def main():
         partial.unlink()
 
     print("evaluating untouched XLM-R retrieval baseline...", flush=True)
-    baseline = AutoModel.from_pretrained(args.base_model).to(device)
+    baseline = XLMRobertaModel.from_pretrained(args.base_model).to(device)
     baseline_metrics = {
         split: evaluate_retrieval(
             baseline, pairs[0], pairs[1], source_tokenizer, 8,
@@ -489,7 +489,7 @@ def main():
         torch.cuda.empty_cache()
 
     print("loading XLM-R and preparing the encoder...", flush=True)
-    model = AutoModelForMaskedLM.from_pretrained(args.base_model)
+    model = XLMRobertaForMaskedLM.from_pretrained(args.base_model)
     if args.variant != "xlmr":
         initialize_xlmr_vocabulary(
             model, source_tokenizer, custom_tokenizer.tokenizer.vocab
