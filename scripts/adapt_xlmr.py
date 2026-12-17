@@ -266,11 +266,11 @@ def extend_finished_run_with_test(
     pairs = load_pairs(args.semantics_dir / "test.parquet")
     hinglish, english = [pair[0] for pair in pairs], [pair[1] for pair in pairs]
     adapted_model = XLMRobertaForMaskedLM.from_pretrained(args.output_dir).to(device)
+    current_test_hash = sha256_file(args.semantics_dir / "test.parquet")
     if args.baseline_metrics:
         baseline_result = json.loads(
             args.baseline_metrics.read_text(encoding="utf-8")
         )
-        current_test_hash = sha256_file(args.semantics_dir / "test.parquet")
         baseline_config = baseline_result.get("config", {})
         if (baseline_result.get("variant") != "xlmr"
                 or not baseline_result.get("test_split_included")
@@ -299,6 +299,7 @@ def extend_finished_run_with_test(
     )
     metrics["retrieval"]["untouched_xlmr"]["test"] = baseline_metrics
     metrics["retrieval"]["adapted"]["test"] = adapted_metrics
+    metrics.setdefault("semantics", {})["test"] = current_test_hash
     metrics["test_split_included"] = True
     existing_rows = []
     predictions_path = args.output_dir / "predictions.csv"

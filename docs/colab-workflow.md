@@ -88,3 +88,9 @@ It skips an already-finished run with the same configuration. If an existing
 finished run has a different configuration hash, it refuses the import rather
 than replacing that run. Existing `metrics.json` files without a comparable
 configuration are also rejected.
+
+## Optional chat-model QLoRA
+
+The chat-model training path is separate from the encoder ablation and must also
+run on Colab. See [the QLoRA guide](chat-qlora.md) for the input format,
+dependency pins, command, and test-data restrictions.

@@ -1,7 +1,10 @@
+import hashlib
+import json
 import pytest
 import torch
 import pyarrow as pa
 import pyarrow.parquet as pq
+from types import SimpleNamespace
 
 from morphex import bpe
 from morphex.xlmr import (
@@ -15,6 +18,7 @@ from morphex.xlmr import (
 )
 from scripts.adapt_xlmr import (
     OriginalTokenizerAdapter,
+    extend_finished_run_with_test,
     load_pairs,
     sync_results,
     write_predictions,
@@ -226,3 +230,71 @@ def test_result_export_copies_metrics_and_text_free_predictions(tmp_path):
     assert "row_index,gold_label,predicted_label,confidence,rank" in predictions
     assert "text" not in predictions
     assert "hi there" not in predictions
+
+
+def test_final_test_extension_records_test_split_hash(tmp_path, monkeypatch):
+    import transformers
+    import scripts.adapt_xlmr as adaptation
+
+    class FakeEncoder:
+        def to(self, device):
+            del device
+            return self
+
+    class FakeModel:
+        def __init__(self):
+            self.base_model = FakeEncoder()
+
+        @classmethod
+        def from_pretrained(cls, path):
+            del path
+            return cls()
+
+        def to(self, device):
+            del device
+            return self
+
+    monkeypatch.setattr(transformers, "XLMRobertaForMaskedLM", FakeModel)
+    monkeypatch.setattr(adaptation, "load_pairs", lambda path: [("hi", "hello")])
+    monkeypatch.setattr(
+        adaptation, "evaluate_retrieval",
+        lambda *args, **kwargs: {"recall_at_5": 1.0, "mrr": 1.0},
+    )
+    monkeypatch.setattr(
+        adaptation, "evaluate_retrieval_with_predictions",
+        lambda *args, **kwargs: ({"recall_at_5": 1.0, "mrr": 1.0}, []),
+    )
+    monkeypatch.setattr(adaptation, "write_predictions", lambda *args: None)
+    monkeypatch.setattr(adaptation, "sync_results", lambda *args: None)
+
+    output_dir = tmp_path / "xlmr_seed42"
+    output_dir.mkdir()
+    semantics_dir = tmp_path / "semantics"
+    semantics_dir.mkdir()
+    test_file = semantics_dir / "test.parquet"
+    test_file.write_bytes(b"frozen test fixture")
+    metrics_path = output_dir / "metrics.json"
+    metrics_path.write_text(json.dumps({
+        "config_hash": "config-hash",
+        "test_split_included": False,
+        "semantics": {"validation": "validation-hash"},
+        "retrieval": {"untouched_xlmr": {}, "adapted": {}},
+    }), encoding="utf-8")
+    args = SimpleNamespace(
+        semantics_dir=semantics_dir,
+        baseline_metrics=None,
+        base_model="model",
+        output_dir=output_dir,
+        results_dir=tmp_path / "results",
+        variant="xlmr",
+    )
+
+    extend_finished_run_with_test(
+        metrics_path, "config-hash", args, object(), object(),
+        SimpleNamespace(type="cpu"), 32,
+    )
+
+    saved_metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert saved_metrics["semantics"]["test"] == hashlib.sha256(
+        test_file.read_bytes()
+    ).hexdigest()

@@ -1,0 +1,4 @@
+-r requirements-colab.txt
+accelerate==1.4.0
+bitsandbytes==0.45.3
+peft==0.14.0
