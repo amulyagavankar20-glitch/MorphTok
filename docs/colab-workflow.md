@@ -75,6 +75,44 @@ paired bootstrap intervals for E3 minus E2/E1, and descriptive test metrics.
 It marks differences significant only when the interval excludes zero and
 repeats the prior smoke-run caveat.
 
+## Run W3: intent head
+
+After W1 checkpoints are on Drive, append these commands to the notebook's
+`COMMANDS` list. This compares the W1 seed-42 checkpoints; the head's 42/43/44
+seeds select independent few-shot subsets. Embeddings are cached on Drive, while
+metrics and text-free predictions go under `results/intent/`.
+
+```python
+COMMANDS += [[
+    "python", "scripts/intent_head.py",
+    "--checkpoint", "/content/drive/MyDrive/MorpheX/artifacts/encoder-ablation/xlmr_seed42",
+    "--tokenizer-variant", "xlmr",
+    "--cache-dir", "/content/drive/MyDrive/MorpheX/artifacts/intent-embeddings",
+], [
+    "python", "scripts/intent_head.py",
+    "--checkpoint", "/content/drive/MyDrive/MorpheX/artifacts/encoder-ablation/bpe_seed42",
+    "--tokenizer-variant", "bpe",
+    "--cache-dir", "/content/drive/MyDrive/MorpheX/artifacts/intent-embeddings",
+], [
+    "python", "scripts/intent_head.py",
+    "--checkpoint", "/content/drive/MyDrive/MorpheX/artifacts/encoder-ablation/morphex_seed42",
+    "--tokenizer-variant", "morphex",
+    "--cache-dir", "/content/drive/MyDrive/MorpheX/artifacts/intent-embeddings",
+], [
+    "python", "scripts/aggregate_intent.py",
+    "--results-dir", "results/intent",
+    "--output", "/content/drive/MyDrive/MorpheX/intent-results.md",
+]]
+```
+
+Each head run evaluates `test.parquet`, `test_noisy_realistic.parquet`, and
+`test_noisy_heavy.parquet` only after selecting regularisation and fitting the
+temperature on `val.parquet`. The aggregate uses 10,000 paired test-row
+resamples by default; intervals containing zero are reported as inconclusive.
+Copy the generated Drive report to `docs/intent-results.md` after the run. A
+local synthetic smoke run is available with
+`python scripts/intent_head.py --smoke`; it downloads no model.
+
 ## Import results locally
 
 Download `results.zip`, then import it from the repository root:
@@ -90,4 +128,4 @@ than replacing that run. Existing `metrics.json` files without a comparable
 configuration are also rejected.
 
 The optional chat-model QLoRA trainer and guide were removed during repository
-cleanup. The remaining Colab workflow covers encoder experiments only.
+cleanup.

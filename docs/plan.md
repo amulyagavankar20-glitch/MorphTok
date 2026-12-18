@@ -36,7 +36,7 @@ this tool-call approach supersedes that baseline.
 | W0 | Local checks: `pytest`, `scripts/smoke_ablation.py` | Both pass, exit 0 | Pending (owner) |
 | W1 | Encoder ablation E0-E3 on Colab (`docs/encoder-ablation.md`) | Report generated, 3 seeds | Code done; run pending |
 | W2 | Tool contract, verified data, scorer, agent loop | Tests pass; data regenerates byte-identically from the seed | **Done** (this change) |
-| W3 | Intent head on the encoder (cached embeddings), noisy test sets | Macro F1 vs BPE encoder, with CIs | Not started |
+| W3 | Intent head on the encoder (cached embeddings), noisy test sets | Macro F1 vs BPE encoder, with CIs | Code done; Colab evaluation pending |
 | W4 | Decoder transplant D0-D3 (`docs/decoder-transplant.md`) | Bits-per-character and tool-call accuracy vs controls | Spec done; code not started |
 | W5 | Tool-calling fine-tune of D0-D3 + baselines, scored by `scripts/eval_toolcall.py` | Table with paired CIs, every noise level | Not started |
 | W6 | Voice: Whisper baseline, Roman output, WER on ~30 own clips | WER reported clean and noisy | Not started |

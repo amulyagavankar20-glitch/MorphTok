@@ -92,7 +92,10 @@ tested; the decoder training code (W4/W5) is specified but not written.
    a few hours, resumable).
 3. Import `results.zip` with `scripts/import_colab_results.py`, run
    `scripts/aggregate_encoder.py`, commit `docs/encoder-ablation.md`.
-4. Intent classifier with confidence on cached embeddings; evaluate on the noisy test sets.
+4. Run `scripts/intent_head.py` on the W1 checkpoints and aggregate the cached-embedding
+   intent metrics with `scripts/aggregate_intent.py`; the three test variants are held
+   out from C selection and temperature calibration. See the W3 commands in
+   `docs/colab-workflow.md`.
 5. Chatbot: template replies, FastAPI, Research Mode (BPE vs MorpheX), voice via
    pretrained Whisper in front of the same pipeline.
 6. Follow `docs/plan.md` workstreams W3-W8: intent head, decoder transplant (spec in
