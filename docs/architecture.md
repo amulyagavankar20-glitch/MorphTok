@@ -1,5 +1,9 @@
 # Architecture and scope (draft v0.1, 12 Dec 2026)
 
+> Updated 18 Dec 2026: the chat LLM became a tool-calling decoder behind a router.
+> See [plan.md](plan.md) for the current diagram and decisions; this file keeps the
+> component details.
+
 ```mermaid
 flowchart TD
   V["Voice: Whisper to text"] --> N["Normalize to Roman Hinglish"]
@@ -17,7 +21,7 @@ flowchart TD
 | Tokenizer | Morphology rules, constrained BPE | The whole tokenizer |
 | Encoder | XLM-RoBERTa base | Initialize new token vectors from old subwords; adapt embeddings and the final transformer layer with contrastive learning |
 | Intent classifier | The encoder | Classification head |
-| Chat model | Qwen or Gemma, 1-4B | QLoRA on Hinglish conversations |
+| Tool-calling decoder | Qwen2.5-0.5B/1.5B-Instruct | MorpheX vocabulary transplant, then LoRA on verified tool-call data (`decoder-transplant.md`) |
 
 For the vocabulary swap: keep vectors of existing tokens, start each new token from the
 average of its old subword vectors, then continue masked-language training.
@@ -44,14 +48,14 @@ to a new directory under `artifacts/encoder/` and do not overwrite tokenizer art
 | Downstream task: intent classification | Decided |
 | RAG out of v1 | Decided |
 | Voice input through Whisper | Proposed |
-| Fine-tuned chat LLM (alternative: template replies) | Proposed |
-| Domain, intent labels and their source | Open |
+| Tool-calling decoder; user-facing replies are templates | Decided |
+| Domain: retail support; intents from the cleaned retail dataset; tools in `morphex/tools.py` | Decided |
 
 ## Requirements
 - Accept typed Roman Hinglish (and recorded speech, if voice is kept).
 - Normalize supported Devanagari to Roman; noisy-spelling normalization remains future work.
 - Predict intent with a confidence score; ask again when it is low.
-- Reply in Hinglish text.
+- Reply in Hinglish text from fixed templates; the model only emits tool calls, clarifications or refusals.
 - Research Mode: tokens, intent, standard BPE against MorpheX.
 - Every reported number reproducible from a config file and a fixed seed.
 - Store no user audio by default.
@@ -60,5 +64,5 @@ to a new directory under `artifacts/encoder/` and do not overwrite tokenizer art
 Python, PyTorch, Hugging Face (Transformers, Tokenizers, PEFT), FastAPI, simple web UI, Docker.
 
 ## Out of scope
-Marathi and other languages, training an LLM from scratch, phonetics, live phone calls.
+Training an LLM from scratch, phonetics, live phone calls. Other languages are not trained; they are inherited from the base model and at most spot-checked.
 Later: voice output, retrieval, more tasks, mobile app.

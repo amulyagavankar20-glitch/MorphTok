@@ -1,21 +1,28 @@
 # MorpheX
 
 Morphology and code-mixing aware tokenizer for Roman-script Hinglish, with an adapted
-encoder, intent classification and a chatbot on top.
+encoder (router), a small tool-calling decoder carrying the MorpheX vocabulary, and a
+retail-support agent with voice input on top.
 
-**Status:** tokenizer prototype and Phase 3 evaluation are complete, and a Phase 4 XLM-R retrieval-adaptation pilot is implemented. The intent classifier and complete retail-support chatbot are not yet implemented.
+**Status:** tokenizer and its evaluation are complete; the XLM-R encoder ablation, the
+tool-calling contract, verified data, scorer and agent loop are implemented. The encoder
+ablation has not been run yet, and the decoder, intent head and voice are not built.
+See the [final plan](docs/plan.md) and [handoff](docs/HANDOFF.md).
 
 ## Question
 Does morphology-constrained BPE beat standard BPE for Roman Hinglish, both as a tokenizer
 and on a downstream task? Results get reported either way.
 
 ## Docs
+- [Final plan and status](docs/plan.md)
 - [Architecture and scope](docs/architecture.md) ([original draft, PDF](docs/MorpheX_architecture_and_scope.pdf))
 - [Phases and evaluation](docs/roadmap.md)
 - [Tokenizer results](docs/results.md)
 - [Retail data choice](docs/retail-data.md)
 - [Data sources, licences and download](docs/data.md)
 - [Colab workflow](docs/colab-workflow.md)
+- [Tool-calling data and scoring](docs/toolcall-data.md)
+- [Decoder vocabulary transplant spec](docs/decoder-transplant.md)
 
 Data is not stored in this repository.
 
@@ -76,3 +83,10 @@ test sets after preparing the retail data and noise model:
 
 `learn_noise.py` requires `data/frozen/normalization/train.parquet`; the retail
 preparation and noise outputs remain local under ignored `data/` and `artifacts/`.
+
+## Tool-calling data (no model needed)
+
+    python scripts/make_toolcall_data.py        # writes data/toolcall/ (ignored by Git)
+    python scripts/eval_toolcall.py --gold data/toolcall/test_realistic.jsonl --predictions preds.jsonl
+
+See [docs/toolcall-data.md](docs/toolcall-data.md).
