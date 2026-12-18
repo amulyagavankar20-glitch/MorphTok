@@ -68,3 +68,17 @@ beating D1 and D2 on tool calling; say so plainly.
   the workstreams. They use config-hashed resumable checkpoints and export metrics
   under `results/`. `scripts/smoke_decoder.py` exercises D0-D3 for three steps on
   synthetic data, without model downloads or test-split reads.
+
+## Review notes (19 Dec)
+- **Spaces:** the project tokenizers mark word ends, so a space and "no space" decode
+  identically. Outputs therefore never rely on spaces; multi-word products are slugs
+  (`phone_cover`) in the tool contract. Regenerate `data/toolcall/` after this change.
+- **Bits per character is exactly comparable only between D1 and D2.** Both normalize
+  (casefold) the text, while D0 keeps case, so D0 carries extra case information. Do not
+  read D0 vs D1/D2 differences in bits per character as a tokenizer effect.
+- **Stage 1 token budget:** the script default (`--token-budget 131072`) is far too small
+  to re-learn 16K embedding rows. Set it explicitly, identical for all variants, after
+  measuring tokens per second in the smoke run (aim for tens of millions of tokens).
+- **Prompt length:** every example carries the full tool schema in the system prompt.
+  That is fair across variants but slow on a T4. Measure sequence length in the smoke run;
+  shorten the system prompt if it dominates training time.

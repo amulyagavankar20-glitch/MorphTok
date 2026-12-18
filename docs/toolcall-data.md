@@ -15,7 +15,9 @@ Eight tools: `track_order`, `cancel_order`, `start_return`, `check_refund_status
 `apply_coupon`, `change_address`, `check_stock`, `talk_to_human`. Required and
 optional arguments, enums and formats are in `TOOLS`. **All argument values are
 lowercase-canonical** because the MorpheX tokenizer casefolds its input; backends match
-case-insensitively. `clarify` may only name required arguments that the message lacks.
+case-insensitively. Multi-word values are slugs (`phone_cover`): the project BPE
+tokenizers cannot represent whether a space was present, so a space must never carry
+meaning in an output. `clarify` may only name required arguments that the message lacks.
 
 ## Generation
 `python scripts/make_toolcall_data.py` writes `data/toolcall/` (ignored by Git):

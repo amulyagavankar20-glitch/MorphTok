@@ -122,3 +122,14 @@ def test_agent_retries_once_then_hands_off_on_invalid_output():
     assert run("x", None, outputs=["garbage", good])["action"] == "refuse"
     failed = run("x", None, outputs=["garbage", '{"action":"tool_call","tool":"track_order","args":{}}'])
     assert failed["reply"] == HANDOFF and failed["action"] == "handoff"
+
+
+def test_multiword_products_are_slugs_and_spaces_are_rejected():
+    ok = {"action": "tool_call", "tool": "check_stock", "args": {"product": "phone_cover"}}
+    assert validate_output(ok) == []
+    assert validate_output({**ok, "args": {"product": "phone cover"}})
+    rows = generate(5, {"train": 30, "validation": 5, "test": 5}, DEFAULT_NOISE)["train"]
+    products = {json.loads(r["target"])["args"]["product"] for r in rows
+                if json.loads(r["target"]).get("tool") == "check_stock"
+                and json.loads(r["target"])["action"] == "tool_call"}
+    assert "phone_cover" in products and not any(" " in p for p in products)

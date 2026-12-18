@@ -43,7 +43,7 @@ class MockBackend:
         return f"Order {order_id.upper()} ka naya pincode {pincode} set ho gaya hai."
 
     def check_stock(self, product):
-        return f"{product} abhi stock me hai."
+        return f"{product.replace('_', ' ')} abhi stock me hai."
 
     def talk_to_human(self):
         return HUMAN

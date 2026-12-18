@@ -202,7 +202,7 @@ def build_example(text, tool, kind, slots, rng):
         return segments, {"action": "clarify", "tool": tool, "missing": kind[8:].split(",")}
     args = {}
     needed = {"oid": ("order_id", slots["oid"]), "pin": ("pincode", slots["pin"]),
-              "code": ("code", slots["code"]), "product": ("product", slots["product"])}
+              "code": ("code", slots["code"]), "product": ("product", slots["product"].replace(" ", "_"))}
     for name, (argument, value) in needed.items():
         if "{" + name + "}" in text:
             args[argument] = value

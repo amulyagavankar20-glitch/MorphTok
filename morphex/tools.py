@@ -8,7 +8,9 @@ The model must answer with one JSON object:
 
 All argument values are lowercase-canonical: the MorpheX tokenizer casefolds its
 input, so a model built on it cannot output capital letters. Backends match
-case-insensitively.
+case-insensitively. Multi-word values are written as slugs with underscores
+("phone_cover"): the project BPE tokenizers cannot represent whether a space was present,
+so spaces must never carry meaning in an output.
 """
 import json
 import re
@@ -16,6 +18,7 @@ import re
 ORDER_ID = r"ord\d{6}"
 PINCODE = r"[1-9]\d{5}"
 COUPON = r"[a-z]{3,10}\d{0,3}"
+PRODUCT = r"[a-z0-9]+(?:[_-][a-z0-9]+)*"
 
 RETURN_REASONS = ("damaged", "wrong_item", "size", "quality", "changed_mind")
 CANCEL_REASONS = ("late_delivery", "ordered_by_mistake", "found_cheaper", "changed_mind")
@@ -36,7 +39,7 @@ TOOLS = {
         "required": {"order_id": {"pattern": ORDER_ID}, "pincode": {"pattern": PINCODE}},
         "optional": {},
     },
-    "check_stock": {"required": {"product": {"text": True}}, "optional": {}},
+    "check_stock": {"required": {"product": {"pattern": PRODUCT}}, "optional": {}},
     "talk_to_human": {"required": {}, "optional": {}},
 }
 
