@@ -50,8 +50,8 @@ predictions as row index, gold label, predicted label, confidence, with no text)
 - `README.md`: status says downstream code is not implemented (encoder code exists); the phase 2
   command uses `data/gold/gold_test.csv` (now `gold/gold_test.tsv`); add sections for phase 4 and the
   retail data scripts with the real commands.
-- `Work-Done-by-ME.md`: the "Repository state" paragraph says changes are uncommitted (they are
-  committed in 6d7ff34). Update it, or move the file to `docs/progress.md`.
+- `docs/status-2026-12-16.md`: historical snapshot moved from `Work-Done-by-ME.md`;
+  current project direction and workstreams are tracked in `docs/plan.md`.
 - `docs/roadmap.md`: the phase 4 result compares adapted MorpheX with untouched XLM-R. Say plainly
   that it does not isolate the tokenizer until step 1 is done.
 Done when: README commands run as written; tests pass.

@@ -5,8 +5,8 @@ compute and data held equal?
 
 ## Base model
 A small open instruct decoder that fits a Colab T4: Qwen2.5-0.5B-Instruct first
-(Qwen2.5-1.5B-Instruct if memory allows; `docs/chat-qlora.md` records its Apache-2.0
-declaration). Check the licence on the model card for whatever is used. Pin the revision.
+(Qwen2.5-1.5B-Instruct if memory allows). Check the licence on the model card for
+whatever is used. Pin the revision.
 
 ## Variants (identical data, steps, seeds, optimizer)
 | ID | Tokenizer | Notes |

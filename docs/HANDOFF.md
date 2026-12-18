@@ -100,7 +100,9 @@ tested; the decoder training code (W4/W5) is specified but not written.
    Whisper baseline, FastAPI wiring. Expand tool-call templates and write the human test
    set before training.
 7. Optional: ~50-100 human-written messy retail test messages by the owner;
-   human spot-check of `gold/gold_test.tsv`; tidy stray files
-   (`Work-Done-by-ME.md`, `new-fixes.md`, `UV_VENV_SETUP.txt`, `.kilo/agents/data.md`).
+   human spot-check of `gold/gold_test.tsv`; cleanup complete: `Work-Done-by-ME.md`
+   was archived as `docs/status-2026-12-16.md`; `.kilo/agents/data.md`,
+   `UV_VENV_SETUP.txt`, and `dta.ipynb` were removed. Keep `new-fixes.md` until
+   the human spot-check is complete.
 
 More detailed step descriptions live in `docs/copilot-brief.md`.

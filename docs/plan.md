@@ -27,8 +27,8 @@ Free-text replies on synthetic data gave a very low loss, which means the model 
 the templates, not the task. Reply quality cannot be verified automatically. A tool call
 can: the right tool and arguments are known exactly, so every training and test example
 is checked by code. The model never writes free text to the user; replies are templates.
-`docs/chat-qlora.md` and `scripts/finetune_chat_qlora.py` stay as an exploratory
-baseline only.
+The earlier exploratory QLoRA implementation was removed during repository cleanup;
+this tool-call approach supersedes that baseline.
 
 ## Workstreams, gates and status
 | ID | Work | Gate | Status |
