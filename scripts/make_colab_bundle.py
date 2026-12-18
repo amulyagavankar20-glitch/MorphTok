@@ -15,10 +15,12 @@ REQUIRED_FILES = (
     Path("artifacts/bpe_norm16k/tokenizer.json"),
     Path("artifacts/morphex_norm16k/tokenizer.json"),
     Path("data/frozen/tokenizer_dev_train_only.parquet"),
+    Path("data/frozen/corpus_val.parquet"),
 )
 REQUIRED_DIRECTORIES = (
     Path("data/frozen/semantics"),
     Path("data/retail"),
+    Path("data/toolcall"),
 )
 
 

@@ -14,8 +14,10 @@ def _bundle_inputs(root):
         "artifacts/bpe_norm16k/tokenizer.json",
         "artifacts/morphex_norm16k/tokenizer.json",
         "data/frozen/tokenizer_dev_train_only.parquet",
+        "data/frozen/corpus_val.parquet",
         "data/frozen/semantics/train.parquet",
         "data/retail/train.parquet",
+        "data/toolcall/train.jsonl",
     )
     for name in files:
         path = root / name
@@ -36,7 +38,9 @@ def test_colab_bundle_dry_run_and_verified_extraction(tmp_path):
 
     assert "data/frozen/semantics/train.parquet" in manifest["files"]
     assert "data/retail/train.parquet" in manifest["files"]
-    assert all("corpus" not in name for name in manifest["files"])
+    assert "data/frozen/corpus_val.parquet" in manifest["files"]
+    assert "data/toolcall/train.jsonl" in manifest["files"]
+    assert "data/frozen/corpus_test.parquet" not in manifest["files"]
     assert not (tmp_path / "bundle.zip").exists()
 
     bundle_path = tmp_path / "bundle.zip"

@@ -1,10 +1,10 @@
 # Reusable Google Colab workflow
 
 All model training and fine-tuning runs on Google Colab. The local machine is for
-data preparation, tests, and bundle creation. The bundle contains only the two
-16K tokenizer JSON files, the frozen tokenizer-development sample, the frozen
-semantic pairs, and the prepared retail data. It excludes the large corpus,
-checkpoints, and noise model.
+data preparation, tests, and bundle creation. The bundle contains the two 16K
+tokenizer JSON files, the train-only tokenizer-development sample, corpus
+validation text, frozen semantic pairs, prepared retail data, and tool-call
+JSONL splits. It excludes the full corpus, checkpoints, and noise model.
 
 ## Build the data bundle locally
 
@@ -127,5 +127,93 @@ finished run has a different configuration hash, it refuses the import rather
 than replacing that run. Existing `metrics.json` files without a comparable
 configuration are also rejected.
 
-The optional chat-model QLoRA trainer and guide were removed during repository
-cleanup.
+## Run W4/W5: decoder transplant and tool calling
+
+Before bundling, create `data/toolcall/` with the project generator if it is not
+already present. The generator refuses to replace existing frozen test files.
+The bundle includes the three evaluation splits, but training and validation
+scripts open only `train.jsonl` and `validation.jsonl`; tests are read only by
+the prediction and aggregation commands below.
+
+The base model is Qwen2.5-0.5B-Instruct at pinned revision
+`7ae557604adf67be50417f59c2c2f167def9a775` (Apache-2.0). Run the 3-step CPU
+smoke before the full Colab run:
+
+```powershell
+uv run --python .\.venv\Scripts\python.exe python scripts\smoke_decoder.py
+```
+
+Append these commands to the notebook `COMMANDS` cell. They use the same Stage-1
+token budget and Stage-2 step count for every variant/seed; checkpoints go to
+Drive. D3 skips Stage 1. D1 and D2 use the existing BPE-16K and MorpheX-16K
+tokenizers. Stage 2 defaults to 4-bit NF4 with gradient checkpointing and
+validation-only exact-match selection.
+
+```python
+DECODER_CHECKPOINTS = "/content/drive/MyDrive/MorpheX/artifacts/decoder"
+TOOLCALL_CHECKPOINTS = "/content/drive/MyDrive/MorpheX/artifacts/toolcall"
+BASE_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+BASE_REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
+TOKENIZER_FILES = {
+    "d1": "artifacts/bpe_norm16k/tokenizer.json",
+    "d2": "artifacts/morphex_norm16k/tokenizer.json",
+}
+
+for variant in ("d0", "d1", "d2"):
+    for seed in (42, 43, 44):
+        command = [
+            "python", "scripts/transplant_decoder.py",
+            "--variant", variant, "--seed", str(seed),
+            "--model", BASE_MODEL, "--revision", BASE_REVISION,
+            "--token-budget", "131072", "--max-length", "256",
+            "--output-root", DECODER_CHECKPOINTS,
+        ]
+        if variant in TOKENIZER_FILES:
+            command += ["--tokenizer-file", TOKENIZER_FILES[variant]]
+        COMMANDS.append(command)
+
+for variant in ("d0", "d1", "d2", "d3"):
+    for seed in (42, 43, 44):
+        checkpoint = (
+            f"{DECODER_CHECKPOINTS}/{variant}_seed{seed}"
+            if variant != "d3"
+            else BASE_MODEL
+        )
+        COMMANDS.append([
+            "python", "scripts/finetune_toolcall.py",
+            "--variant", variant, "--seed", str(seed),
+            "--model-checkpoint", checkpoint,
+            "--model", BASE_MODEL, "--revision", BASE_REVISION,
+            "--max-steps", "500", "--max-length", "512",
+            "--gradient-accumulation-steps", "4",
+            "--output-root", TOOLCALL_CHECKPOINTS,
+        ])
+
+for variant in ("d0", "d1", "d2", "d3"):
+    for seed in (42, 43, 44):
+        COMMANDS.append([
+            "python", "scripts/generate_toolcall_preds.py",
+            "--variant", variant,
+            "--adapter-dir", f"{TOOLCALL_CHECKPOINTS}/{variant}_seed{seed}",
+        ])
+
+COMMANDS += [[
+    "python", "scripts/generate_toolcall_preds.py",
+    "--reference-only",
+    "--reference-model", "Qwen/Qwen2.5-1.5B-Instruct",
+    "--reference-revision", "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+], [
+    "python", "scripts/aggregate_toolcall.py",
+    "--results-dir", "results/toolcall",
+    "--output", "/content/drive/MyDrive/MorpheX/toolcall-results.md",
+]]
+```
+
+The larger prompted reference is Qwen2.5-1.5B-Instruct at pinned revision
+`989aa7980e4cf806f80c7fef2b1adb7bc71aa306` (Apache-2.0); it is not fine-tuned.
+`generate_toolcall_preds.py` records prompt/generated token counts and latency
+separately from text-free `{"id","output"}` prediction JSONL. The aggregator
+reports BPC, validation and test metrics, false-call rate, inference cost, and
+10,000-example paired bootstrap intervals for D2-D1 and D2-D0. Intervals that
+include zero are inconclusive. Copy the completed report from Drive to
+`docs/toolcall-results.md`.

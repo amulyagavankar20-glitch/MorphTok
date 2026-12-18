@@ -6,7 +6,10 @@ compute and data held equal?
 ## Base model
 A small open instruct decoder that fits a Colab T4: Qwen2.5-0.5B-Instruct first
 (Qwen2.5-1.5B-Instruct if memory allows). Check the licence on the model card for
-whatever is used. Pin the revision.
+whatever is used. The implemented default is Qwen2.5-0.5B-Instruct, revision
+`7ae557604adf67be50417f59c2c2f167def9a775` (Apache-2.0). The larger prompted
+reference is Qwen2.5-1.5B-Instruct, revision
+`989aa7980e4cf806f80c7fef2b1adb7bc71aa306` (Apache-2.0).
 
 ## Variants (identical data, steps, seeds, optimizer)
 | ID | Tokenizer | Notes |
@@ -35,14 +38,18 @@ reserved tokens. The MorpheX normalizer casefolds, which is why targets are lowe
    `validation.jsonl`; select by validation exact match, never by test.
 3. Seeds 42/43/44. Checkpoints on Drive, resumable, `config_hash` as in
    `docs/colab-workflow.md`. Fit check: 4-bit base, gradient checkpointing, batch 1-4
-   with accumulation; measure peak VRAM in a 3-step smoke run first.
+   with accumulation; run the 3-step CPU smoke locally, then measure peak VRAM in a
+   3-step Colab fit check. The default Stage-2 microbatch is one example, with four
+   gradient-accumulation steps.
 
 ## Metrics
 - **Language modelling:** bits per character on held-out corpus validation text
   (tokenizer-independent, so variants are comparable). Never compare token perplexity.
 - **Downstream:** `scripts/eval_toolcall.py` on `test_clean/realistic/heavy` and the
   human set; mean +/- SD over seeds and paired bootstrap CIs for D2 - D1 and D2 - D0.
-- **Cost:** tokens per prompt and generation latency per variant.
+- **External reference:** prompt-only Qwen2.5-1.5B-Instruct on the same evaluation
+  files; no fine-tuning or test-based prompt selection.
+- **Cost:** prompt tokens, generated tokens, and generation latency per variant/split.
 - Test files are scored once, after all selection is done.
 
 ## Reading the result
@@ -52,8 +59,12 @@ original vocabulary. A transplant that forgets the base model's abilities shows 
 beating D1 and D2 on tool calling; say so plainly.
 
 ## Before running on Colab
-- `scripts/make_colab_bundle.py` does not yet include `data/toolcall/`. Add it (small
-  JSONL files) and the MorpheX/BPE tokenizer files, then rebuild and re-upload the bundle.
-- Write `scripts/transplant_decoder.py` (stage 1) and `scripts/finetune_toolcall.py`
-  (stage 2) to this spec; reuse the resume, `config_hash` and results-export pattern of
-  `scripts/adapt_xlmr.py`. Smoke-test all four variants for 3 steps locally first.
+- `scripts/make_colab_bundle.py` includes the `data/toolcall/` JSONL files, both
+  tokenizer files, and `data/frozen/corpus_val.parquet` for BPC evaluation. Generate
+  the tool-call data before bundling if it is not already present; never pass
+  `--force` for frozen test data.
+- `scripts/transplant_decoder.py`, `scripts/finetune_toolcall.py`,
+  `scripts/generate_toolcall_preds.py`, and `scripts/aggregate_toolcall.py` implement
+  the workstreams. They use config-hashed resumable checkpoints and export metrics
+  under `results/`. `scripts/smoke_decoder.py` exercises D0-D3 for three steps on
+  synthetic data, without model downloads or test-split reads.
