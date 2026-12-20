@@ -1,7 +1,7 @@
 # MorpheX
 
 Morphology and code-mixing aware tokenizer for Roman-script Hinglish, with an adapted
-encoder (router), a small tool-calling decoder carrying the MorpheX vocabulary, and a
+encoder (router), a pretrained LLM that produces validated tool calls (no fine-tuning), and a
 retail-support agent with voice input on top.
 
 **Status:** tokenizer and its evaluation are complete; the XLM-R encoder ablation, the
@@ -22,7 +22,7 @@ and on a downstream task? Results get reported either way.
 - [Data sources, licences and download](docs/data.md)
 - [Colab workflow](docs/colab-workflow.md)
 - [Tool-calling data and scoring](docs/toolcall-data.md)
-- [Decoder vocabulary transplant spec](docs/decoder-transplant.md)
+- [Pretrained-LLM tool-calling benchmark spec](docs/llm-benchmark.md)
 
 Data is not stored in this repository.
 

@@ -21,7 +21,7 @@ meaning in an output. `clarify` may only name required arguments that the messag
 
 ## Generation
 `python scripts/make_toolcall_data.py` writes `data/toolcall/` (ignored by Git):
-`train.jsonl`, `validation.jsonl`, `test_clean.jsonl`, `test_realistic.jsonl`,
+`train.jsonl` (few-shot exemplars only, no training), `validation.jsonl`, `test_clean.jsonl`, `test_realistic.jsonl`,
 `test_heavy.jsonl`. Rows: `id`, `template_id`, `split`, `prompt`, `target`, `noise`.
 
 - Every target is built from slots and checked with `validate_output` at generation time.
@@ -43,7 +43,7 @@ share of out-of-domain messages where the model calls a tool. That last one is t
 safety-critical error and is always reported. Results are broken down by noise level
 and by tool. `--compare` gives a paired bootstrap of exact-match differences.
 
-## Before training
+## Before benchmarking
 1. Expand templates (reviewed paraphrases, more tools phrasing) beyond the current ~70.
 2. Write the human test set (`gold/toolcall_human.jsonl`, same row format, `noise` =
    `human`), by hand, never AI-written, never trained on.

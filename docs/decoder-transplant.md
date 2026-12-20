@@ -1,4 +1,7 @@
-# Decoder vocabulary transplant (W4) and tool-calling fine-tune (W5)
+# Decoder vocabulary transplant and tool-calling fine-tune: SHELVED (20 Dec 2026)
+
+> Not part of the plan. Decision: no fine-tuning; see `plan.md` and `llm-benchmark.md`.
+> Kept only as a record. The implementation is in Git history at commit `d10db19`.
 
 Question: does the MorpheX vocabulary help inside a pretrained decoder, with
 compute and data held equal?

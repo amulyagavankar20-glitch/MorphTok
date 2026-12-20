@@ -10,11 +10,11 @@ an XLM-R encoder adapted to it, an intent classifier, and a retail-support chatb
 voice input and a "Research Mode" that compares standard BPE against MorpheX.
 Domain: retail / e-commerce support.
 
-Target system (see `docs/plan.md`, which supersedes older text): typed or spoken Hinglish
--> (Whisper for voice) -> router (MorpheX encoder + intent head) -> tool-calling decoder
-with the MorpheX vocabulary -> validated JSON tool call -> backend -> template reply.
-The free-text QLoRA chat model was dropped (synthetic replies overfit templates);
-Whisper fine-tuning only if a licensed code-mixed dataset is found. No RAG.
+Target system (see `docs/plan.md`, v3, which supersedes older text): typed or spoken
+Hinglish -> (pretrained Whisper for voice) -> router (MorpheX encoder + intent head) ->
+pretrained LLM prompted with the tool schema -> validated JSON tool call -> backend ->
+template reply. **No fine-tuning of the LLM or Whisper** (decided 20 Dec 2026): the QLoRA
+chat model and the decoder vocabulary transplant were dropped. No RAG.
 
 ## Working style of the owner (Amulya)
 Terse, no fluff, structured output. Wants text that does not read as AI-written.
@@ -80,8 +80,8 @@ to pick up pushes.
 ## Added 18 Dec 2026
 `morphex/tools.py` (contract), `morphex/agent.py` (turn loop, mock backend),
 `scripts/make_toolcall_data.py`, `scripts/eval_toolcall.py`, `tests/test_toolcall.py`,
-and docs `plan.md`, `toolcall-data.md`, `decoder-transplant.md`. These are pure Python and
-tested; the decoder training code (W4/W5) is specified but not written.
+and docs `plan.md`, `toolcall-data.md`, `llm-benchmark.md`. These are pure Python and
+tested. (A decoder fine-tune was later built and then dropped; see plan.md.)
 
 ## Pending (in order)
 1. Locally: `python -m pytest -q` (check exit code) and `python scripts\smoke_ablation.py`
@@ -98,10 +98,9 @@ tested; the decoder training code (W4/W5) is specified but not written.
    `docs/colab-workflow.md`.
 5. Chatbot: template replies, FastAPI, Research Mode (BPE vs MorpheX), voice via
    pretrained Whisper in front of the same pipeline.
-6. Follow `docs/plan.md` workstreams W3-W8: intent head, decoder transplant (spec in
-   `docs/decoder-transplant.md`), tool-calling fine-tune scored by `eval_toolcall.py`,
-   Whisper baseline, FastAPI wiring. Expand tool-call templates and write the human test
-   set before training.
+6. Follow `docs/plan.md` workstreams W3-W7: intent head, pretrained-LLM tool-calling
+   benchmark (`docs/llm-benchmark.md`, scored by `eval_toolcall.py`), Whisper baseline,
+   FastAPI wiring. Expand tool-call templates and write the human test set first.
 7. Optional: ~50-100 human-written messy retail test messages by the owner;
    human spot-check of `gold/gold_test.tsv`; cleanup complete: `Work-Done-by-ME.md`
    was archived as `docs/status-2026-12-16.md`; `.kilo/agents/data.md`,

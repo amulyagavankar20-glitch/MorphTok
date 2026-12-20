@@ -1,8 +1,8 @@
 # Phases and evaluation
 
-> The final plan, workstreams W0-W8 and the dropped chat fine-tune are in
+> The final plan, workstreams W0-W7 and the dropped fine-tuning are in
 > [plan.md](plan.md). The table below is the original phase list; where it conflicts
-> with `plan.md`, `plan.md` wins (Phase 7 is now the tool-calling decoder, W4-W5).
+> with `plan.md`, `plan.md` wins (Phase 7 is now the pretrained-LLM benchmark, W4).
 
 | Phase | Work | Gate to pass |
 |---|---|---|
@@ -13,7 +13,7 @@
 | 4 | Encoder vocabulary swap, adaptation, embeddings | Retrieval results against the untouched encoder |
 | 5 | Intent classifier | F1 against a standard baseline |
 | 6 | Robustness and ablation (E1-E4) | All runs logged and repeatable |
-| 7 | Tool-calling decoder with MorpheX vocabulary (was: chat model with QLoRA) | Beats controls on verified tool-call accuracy, all noise levels |
+| 7 | Pretrained-LLM tool-calling benchmark (was: chat model with QLoRA; no fine-tuning) | Chosen model scored once on verified tool-call accuracy, all noise levels |
 | 8 | Speech input | Word error rate before and after fine-tuning |
 | 9 | Integration, Research Mode, release | End-to-end demo |
 
@@ -54,7 +54,7 @@ target.
 | Tokenizer | Tokens per word, segmentation accuracy, unknown rate | Standard BPE, pretrained tokenizers |
 | Embeddings | Recall@5, MRR | Untouched encoder |
 | Intent | Macro F1, including misspelled input | Standard-BPE encoder |
-| Tool-calling decoder | Exact match, false-call rate, bits per character | Original-tokenizer and BPE-swap controls, untuned base, prompted larger model |
+| Pretrained-LLM tool calling | Exact match, false-call rate, latency | Other pretrained candidates, zero-shot vs few-shot |
 | Speech | Word error rate, clean and noisy | Untuned Whisper |
 | System | Response time, memory | First working version |
 

@@ -1,77 +1,74 @@
-# Final plan (v2, 18 Dec 2026)
+# Final plan (v3, 20 Dec 2026)
 
-Supersedes the phase table in `roadmap.md` where they differ. Decision record: why the
-chat fine-tune on synthetic replies was dropped, and what replaces it.
+Supersedes v2. Change: **no fine-tuning of the chat or tool-calling model.** The agent
+uses a pretrained model through prompting, and the project benchmarks pretrained models
+on verified Hinglish tool calling. The MorpheX evidence stays in the encoder study.
 
 ## Goal
-A Hinglish-first support agent whose pieces are ours and measured:
-a **router** (MorpheX encoder + intent head) in front of a **tool-calling decoder**
-(a small pretrained decoder carrying the MorpheX vocabulary, fine-tuned to emit tool
-calls), with Whisper for voice. Success is a measured comparison, not a demo alone.
+A Hinglish-first support agent with a measured core: a **router** (MorpheX tokenizer +
+XLM-R encoder + intent head) gates a **pretrained LLM** that turns the message into a
+validated tool call. Whisper provides voice. Replies are fixed templates.
 
 ```mermaid
 flowchart TD
-  V["Voice: Whisper"] --> N["Normalize to Roman Hinglish"]
+  V["Voice: pretrained Whisper"] --> N["Normalize to Roman Hinglish"]
   T["Typed text"] --> N
   N --> R["Router: MorpheX encoder + intent head"]
   R -- "low confidence" --> Q["Ask again"]
-  R -- "confident" --> D["Tool-calling decoder (MorpheX vocab)"]
-  D --> J{"Valid JSON per tool contract?"}
+  R -- "confident" --> L["Pretrained LLM, schema prompt + few-shot"]
+  L --> J{"Valid JSON per tool contract?"}
   J -- "no, after 1 retry" --> H["Hand off to human"]
   J -- "tool_call" --> X["Backend executes tool"] --> Y["Hinglish template reply"]
   J -- "clarify / refuse" --> Y
 ```
 
-## Why the earlier chat fine-tune was dropped
-Free-text replies on synthetic data gave a very low loss, which means the model learned
-the templates, not the task. Reply quality cannot be verified automatically. A tool call
-can: the right tool and arguments are known exactly, so every training and test example
-is checked by code. The model never writes free text to the user; replies are templates.
-The earlier exploratory QLoRA implementation was removed during repository cleanup;
-this tool-call approach supersedes that baseline.
+## What changed and why
+- Fine-tuning data was the bottleneck: synthetic chat replies overfit templates, and no
+  real Hinglish support dialogues with tool labels exist. A decoder fine-tune on
+  template data would mostly learn the templates.
+- Pretrained instruct models already read Hindi and English. The open questions are how
+  well they handle *messy Roman Hinglish*, and which one to use. That is answerable
+  with the verified data and scorer already built.
+- The decoder vocabulary transplant and tool-calling fine-tune (old W4/W5) are removed.
+  The code is in Git history (commit `d10db19`) if it is ever wanted again.
 
-## Workstreams, gates and status
+## Workstreams and status
 | ID | Work | Gate | Status |
 |---|---|---|---|
-| W0 | Local checks: `pytest`, `scripts/smoke_ablation.py` | Both pass, exit 0 | Pending (owner) |
-| W1 | Encoder ablation E0-E3 on Colab (`docs/encoder-ablation.md`) | Report generated, 3 seeds | Code done; run pending |
-| W2 | Tool contract, verified data, scorer, agent loop | Tests pass; data regenerates byte-identically from the seed | **Done** (this change) |
-| W3 | Intent head on the encoder (cached embeddings), noisy test sets | Macro F1 vs BPE encoder, with CIs | Code done; Colab evaluation pending |
-| W4 | Decoder transplant D0-D3 (`docs/decoder-transplant.md`) | Bits-per-character and tool-call accuracy vs controls | Spec done; code not started |
-| W5 | Tool-calling fine-tune of D0-D3 + baselines, scored by `scripts/eval_toolcall.py` | Table with paired CIs, every noise level | Not started |
-| W6 | Voice: Whisper baseline, Roman output, WER on ~30 own clips | WER reported clean and noisy | Not started |
-| W7 | Router + decoder + backend in FastAPI, Research Mode | End-to-end demo; latency and memory measured | Loop done; model wiring pending |
-| W8 | Release: README, model card, licences | Every number reproducible | Not started |
+| W0 | Local checks (`pytest`, `smoke_ablation.py`) | Pass, exit 0 | Ablation smoke passed; run the rest after the code removal |
+| W1 | Encoder ablation E0-E3 on Colab (`docs/encoder-ablation.md`) | 3 seeds, paired CIs | Code done; run pending |
+| W2 | Tool contract, verified data, scorer, agent loop | Tests pass | Done |
+| W3 | Intent head on the encoders, noisy test sets, optional Laya zero-shot baseline | Macro F1 and ECE with CIs | Code done; run pending (needs W1) |
+| W4 | **Pretrained-LLM tool-calling benchmark** (`docs/llm-benchmark.md`) | Table over models and noise levels, human set | Spec done; code pending |
+| W5 | Voice: pretrained Whisper, Roman output, WER on ~30 own clips | WER reported | Not started |
+| W6 | Router + chosen LLM + backend in FastAPI, Research Mode | End-to-end demo, latency measured | Loop done; wiring pending |
+| W7 | Release: README, model card, licences | Every number reproducible | Not started |
 
-Order: W0 -> W1 -> W3 -> W4 -> W5 -> W6 -> W7 -> W8. W1 decides how W4 is framed: if
-MorpheX shows no encoder gain, W4 still runs as a clean test, with lower expectations.
+Order: W0 -> W1 -> W3 -> W4 -> W5 -> W6 -> W7. W4 needs no training, so it can start
+now in parallel with W1.
 
 ## Decisions
 | Topic | Decision |
 |---|---|
-| Own model | Fine-tuned open decoder with our vocabulary and training, not from scratch (needs far more compute than Colab T4 allows) |
-| Task | Hinglish request -> structured tool call, clarify, or refuse |
-| Replies | Fixed Hinglish templates; no free-text generation to users |
+| LLM | Pretrained only. Chosen by validation score from a small candidate set (see W4), tested once |
+| Fine-tuning | None for the LLM. The encoder adaptation in W1 is the only training, plus linear heads |
+| Replies | Fixed Hinglish templates; the model emits tool calls, clarifications or refusals |
 | Retrieval (RAG) | Not used |
-| Voice | Pretrained Whisper first; Whisper fine-tuning only if a code-mixed dataset with a clear licence is found |
-| Languages | Hinglish is the measured claim. Other languages are inherited from the base model and only spot-checked, if at all |
-| Synthetic data | Allowed for tool calling because every example is machine-verified; test sets still include human-written prompts |
+| Voice | Pretrained Whisper; no fine-tuning |
+| Languages | Hinglish is the measured claim; others are inherited from the pretrained models |
+| Synthetic data | Used only for evaluation and few-shot examples, never to train a model |
 
-## Honest limits (state these in the README)
-- The tool-calling data is template-built (about 70 templates at the time of writing).
-  Held-out *templates* test unseen phrasings, but a model that does well here may still
-  fail on real phrasing. Expand templates (reviewed paraphrases) before training and
-  add the human-written set below.
-- Human test set: ~50-100 messy messages written by the owner, labelled with the
-  expected tool call, never used for training or tuning. Without it, results are
-  synthetic-only and must be described that way.
+## Honest limits
+- The MorpheX claim rests on the encoder study (W1/W3). The LLM benchmark compares
+  pretrained models; it does not test the tokenizer, because pretrained LLMs keep their
+  own. Say so in the README.
+- Tool-calling data is template-built (about 70 templates). Expand it and write the human
+  test set (50-100 messages, hand-written, never AI-written) before trusting numbers.
 - Gold boundary test labels came from a separate Claude instance; human spot-check pending.
-- The MorpheX corpus is CC BY-NC-SA 4.0, so models trained on it are non-commercial.
-- Whether MorpheX helps downstream is unknown until W1 and W4/W5 finish. A null result
-  is reported as such.
+- The MorpheX corpus is CC BY-NC-SA 4.0, so anything derived from it is non-commercial.
+- A null result for MorpheX is reported as such.
 
-## Compute and credits
-All training on Colab. Local work is code, tests, data prep and tiny smoke runs.
-W1 is about 10 training runs (hours). W4 stage 1 is a few hours per variant, four
-variants. Everything resumes from Drive checkpoints. Keep copilot prompts small and
-spec-driven: the specs in `docs/` are written so one prompt per workstream suffices.
+## Compute
+Training happens only for W1 (and the linear heads in W3), on Colab. W4 is inference:
+small open models run on Colab T4 (or locally in 4-bit); API models cost tokens, so cap
+the test run size.

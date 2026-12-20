@@ -21,7 +21,7 @@ flowchart TD
 | Tokenizer | Morphology rules, constrained BPE | The whole tokenizer |
 | Encoder | XLM-RoBERTa base | Initialize new token vectors from old subwords; adapt embeddings and the final transformer layer with contrastive learning |
 | Intent classifier | The encoder | Classification head |
-| Tool-calling decoder | Qwen2.5-0.5B/1.5B-Instruct | MorpheX vocabulary transplant, then LoRA on verified tool-call data (`decoder-transplant.md`) |
+| Tool-calling LLM | Pretrained instruct model, chosen by benchmark | Prompted with the tool schema and few-shot examples, no training (`llm-benchmark.md`) |
 
 For the vocabulary swap: keep vectors of existing tokens, start each new token from the
 average of its old subword vectors, then continue masked-language training.
@@ -48,7 +48,7 @@ to a new directory under `artifacts/encoder/` and do not overwrite tokenizer art
 | Downstream task: intent classification | Decided |
 | RAG out of v1 | Decided |
 | Voice input through Whisper | Proposed |
-| Tool-calling decoder; user-facing replies are templates | Decided |
+| Pretrained LLM for tool calls; user-facing replies are templates | Decided |
 | Domain: retail support; intents from the cleaned retail dataset; tools in `morphex/tools.py` | Decided |
 
 ## Requirements
