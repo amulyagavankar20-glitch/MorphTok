@@ -1,74 +1,41 @@
-# Final plan (v3, 20 Dec 2026)
+# Plan (v4, 21 Dec 2026)
 
-Supersedes v2. Change: **no fine-tuning of the chat or tool-calling model.** The agent
-uses a pretrained model through prompting, and the project benchmarks pretrained models
-on verified Hinglish tool calling. The MorpheX evidence stays in the encoder study.
+Decision: drop training and research; build a Hinglish chat and voice support bot on a
+pretrained LLM API. The research code lives on the `research-archive` branch.
 
-## Goal
-A Hinglish-first support agent with a measured core: a **router** (MorpheX tokenizer +
-XLM-R encoder + intent head) gates a **pretrained LLM** that turns the message into a
-validated tool call. Whisper provides voice. Replies are fixed templates.
+## Scope
+- Chat and voice, retail support, Hinglish / Hindi / English.
+- Pretrained LLM (any OpenAI-compatible API) and Whisper-style speech to text.
+- Tools: track order, cancel, return, refund status, coupon, change address, check stock,
+  talk to a human. Backend is a mock.
+- No model training or fine-tuning, no RAG.
 
-```mermaid
-flowchart TD
-  V["Voice: pretrained Whisper"] --> N["Normalize to Roman Hinglish"]
-  T["Typed text"] --> N
-  N --> R["Router: MorpheX encoder + intent head"]
-  R -- "low confidence" --> Q["Ask again"]
-  R -- "confident" --> L["Pretrained LLM, schema prompt + few-shot"]
-  L --> J{"Valid JSON per tool contract?"}
-  J -- "no, after 1 retry" --> H["Hand off to human"]
-  J -- "tool_call" --> X["Backend executes tool"] --> Y["Hinglish template reply"]
-  J -- "clarify / refuse" --> Y
-```
-
-## What changed and why
-- Fine-tuning data was the bottleneck: synthetic chat replies overfit templates, and no
-  real Hinglish support dialogues with tool labels exist. A decoder fine-tune on
-  template data would mostly learn the templates.
-- Pretrained instruct models already read Hindi and English. The open questions are how
-  well they handle *messy Roman Hinglish*, and which one to use. That is answerable
-  with the verified data and scorer already built.
-- The decoder vocabulary transplant and tool-calling fine-tune (old W4/W5) are removed.
-  The code is in Git history (commit `d10db19`) if it is ever wanted again.
-
-## Workstreams and status
-| ID | Work | Gate | Status |
-|---|---|---|---|
-| W0 | Local checks (`pytest`, `smoke_ablation.py`) | Pass, exit 0 | Ablation smoke passed; run the rest after the code removal |
-| W1 | Encoder ablation E0-E3 on Colab (`docs/encoder-ablation.md`) | 3 seeds, paired CIs | Code done; run pending |
-| W2 | Tool contract, verified data, scorer, agent loop | Tests pass | Done |
-| W3 | Intent head on the encoders, noisy test sets, optional Laya zero-shot baseline | Macro F1 and ECE with CIs | Code done; run pending (needs W1) |
-| W4 | **Pretrained-LLM tool-calling benchmark** (`docs/llm-benchmark.md`) | Table over models and noise levels, human set | Spec done; code pending |
-| W5 | Voice: pretrained Whisper, Roman output, WER on ~30 own clips | WER reported | Not started |
-| W6 | Router + chosen LLM + backend in FastAPI, Research Mode | End-to-end demo, latency measured | Loop done; wiring pending |
-| W7 | Release: README, model card, licences | Every number reproducible | Not started |
-
-Order: W0 -> W1 -> W3 -> W4 -> W5 -> W6 -> W7. W4 needs no training, so it can start
-now in parallel with W1.
-
-## Decisions
-| Topic | Decision |
+## Done
+| Item | Status |
 |---|---|
-| LLM | Pretrained only. Chosen by validation score from a small candidate set (see W4), tested once |
-| Fine-tuning | None for the LLM. The encoder adaptation in W1 is the only training, plus linear heads |
-| Replies | Fixed Hinglish templates; the model emits tool calls, clarifications or refusals |
-| Retrieval (RAG) | Not used |
-| Voice | Pretrained Whisper; no fine-tuning |
-| Languages | Hinglish is the measured claim; others are inherited from the pretrained models |
-| Synthetic data | Used only for evaluation and few-shot examples, never to train a model |
+| Tool contract and validator (`bot/tools.py`) | Done, tested |
+| LLM client with retries (`bot/llm.py`) | Done, tested |
+| Agent: decide, validate, retry, confirm destructive calls, grounded reply, templates | Done, tested |
+| Voice input (STT API) and speech output (browser or edge-tts) | Done; STT tested with a mock |
+| FastAPI server, session handling, limits | Done, tested |
+| Web UI (chat, mic, speaker, suggestions) | Done; not yet tried in a real browser |
+| Evaluation data, typo noise, scorer, runner (`evals/`) | Done, tested |
+| Docker, `.env.example`, README | Done |
 
-## Honest limits
-- The MorpheX claim rests on the encoder study (W1/W3). The LLM benchmark compares
-  pretrained models; it does not test the tokenizer, because pretrained LLMs keep their
-  own. Say so in the README.
-- Tool-calling data is template-built (about 70 templates). Expand it and write the human
-  test set (50-100 messages, hand-written, never AI-written) before trusting numbers.
-- Gold boundary test labels came from a separate Claude instance; human spot-check pending.
-- The MorpheX corpus is CC BY-NC-SA 4.0, so anything derived from it is non-commercial.
-- A null result for MorpheX is reported as such.
+## Next
+1. Add a real API key, run the app, and try it in a browser with typed and spoken
+   Hinglish. Expect to tune the prompt in `bot/agent.py` for your chosen model.
+2. Run `python -m evals.run_eval` on clean, realistic and heavy noise; compare two or
+   three models; record the table in `docs/eval-results.md`.
+3. Write 50-100 hand-written messy messages with expected tool calls
+   (`gold/toolcall_human.jsonl`, same row format as `data/toolcall`) so results do not
+   rest on template data alone.
+4. Optional: per-IP rate limits, a real backend, deployment, a Hindi (Devanagari) voice.
 
-## Compute
-Training happens only for W1 (and the linear heads in W3), on Colab. W4 is inference:
-small open models run on Colab T4 (or locally in 4-bit); API models cost tokens, so cap
-the test run size.
+## Known limits
+- The mock backend returns fake data; the bot is a demo of the interaction, not of a
+  live shop.
+- Voice quality depends on the provider's speech model; Whisper may return Devanagari for
+  Hindi speech, and the bot then replies in kind.
+- Test data is template-built and small; hosted models can change behaviour over time.
+- No authentication, logging of conversations, or rate limiting yet.

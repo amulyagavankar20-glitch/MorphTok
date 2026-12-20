@@ -1,10 +1,7 @@
-data/
-*.parquet
-*.csv
 .env
+data/
+results/
 __pycache__/
-.ipynb_checkpoints/
-artifacts/
-.venv/
 .pytest_cache/
-.kilo/
+.venv/
+*.pyc

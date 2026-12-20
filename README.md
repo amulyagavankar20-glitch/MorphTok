@@ -1,92 +1,80 @@
-# MorpheX
+# Hinglish support bot
 
-Morphology and code-mixing aware tokenizer for Roman-script Hinglish, with an adapted
-encoder (router), a pretrained LLM that produces validated tool calls (no fine-tuning), and a
-retail-support agent with voice input on top.
+A chat and voice assistant for retail support that understands messy Hinglish (Hindi in
+Roman letters mixed with English), Hindi and English. It uses a pretrained LLM through
+an API and validates everything the model proposes before acting on it.
 
-**Status:** tokenizer and its evaluation are complete; the XLM-R encoder ablation, the
-tool-calling contract, verified data, scorer and agent loop are implemented. The encoder
-ablation has not been run yet, and the decoder, intent head and voice are not built.
-See the [final plan](docs/plan.md) and [handoff](docs/HANDOFF.md).
+Typical messages: "mera ord123456 kb tk ayega", "return karna hai, size chhota hai",
+"coupon save10 lagao", "power bank stock me hai kya".
 
-## Question
-Does morphology-constrained BPE beat standard BPE for Roman Hinglish, both as a tokenizer
-and on a downstream task? Results get reported either way.
+## How it works
 
-## Docs
-- [Final plan and status](docs/plan.md)
-- [Architecture and scope](docs/architecture.md) ([original draft, PDF](docs/MorpheX_architecture_and_scope.pdf))
-- [Phases and evaluation](docs/roadmap.md)
-- [Tokenizer results](docs/results.md)
-- [Retail data choice](docs/retail-data.md)
-- [Data sources, licences and download](docs/data.md)
-- [Colab workflow](docs/colab-workflow.md)
-- [Tool-calling data and scoring](docs/toolcall-data.md)
-- [Pretrained-LLM tool-calling benchmark spec](docs/llm-benchmark.md)
+```
+text or voice ──> (speech to text) ──> LLM decides one JSON action ──> code validates it
+                                                    │
+        tool_call ─ backend runs the tool ──┐       ├─ clarify: asks for the missing detail
+        (order-changing tools ask to        ├─> LLM writes a short grounded reply
+         confirm first)                     │       └─ refuse / hand off to a human
+```
 
-Data is not stored in this repository.
+- **Decision:** the LLM returns `tool_call`, `clarify` or `refuse` as JSON. The tool
+  name, argument names, formats and allowed values are checked in code
+  ([`bot/tools.py`](bot/tools.py)); one corrective retry, then handoff to a human.
+- **Safety:** the model never executes anything. Cancel, return and address change wait
+  for the customer's "haan". Customer text is treated as data, and unrelated or
+  injection-style requests are refused.
+- **Reply:** written by the LLM from the tool's returned facts only. If the LLM is down,
+  fixed Hinglish templates answer instead.
+- **Voice:** the browser records audio; the server transcribes it with a Whisper-style
+  API and the same pipeline answers. Speech output uses the browser's voice (free) or
+  optional edge-tts.
+- **Memory:** the last few turns per session, so "ord123456" can answer a clarifying
+  question.
 
-## Phase 0: freeze the data
-Put the five `morphex_*.parquet` files in `data/processed/`, then:
+## Run it
 
-    pip install -r requirements.txt
-    python -m pytest -q tests
-    python scripts/phase0_freeze.py --profile   # check counts first
-    python scripts/phase0_freeze.py             # writes data/frozen/ and locks it
+```
+pip install -r requirements.txt
+cp .env.example .env            # add your API key and model name
+uvicorn bot.app:build_app --factory --env-file .env
+```
 
-Splits are assigned by a hash of the normalized text, so duplicates stay together:
-80/10/10 for the small sets. The corpus keeps its own split: up to 50K validation and 50K
-test rows come from its `validation` part, and the tokenizer development sample from `train`.
+Open http://localhost:8000. Any OpenAI-compatible API works (Groq, OpenAI, OpenRouter,
+a local Ollama server): set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. For the
+microphone also set `STT_MODEL` to a Whisper model your provider offers. Docker:
 
-## Phase 1: standard BPE baseline
+```
+docker build -t hinglish-bot .
+docker run --env-file .env -p 8000:8000 hinglish-bot
+```
 
-    python scripts/train_bpe_baseline.py
+The order system is a deterministic mock ([`bot/backend.py`](bot/backend.py)); replace its
+methods to connect a real one. API keys stay on the server.
 
-Trains `morphex/bpe.py` on the dev sample, scores it on corpus validation and writes
-`artifacts/bpe_baseline/`. MorpheX will use the same trainer and settings, changing only
-the `segment` function that limits where merges are allowed.
+## Measure it
 
-Training text and `Tokenizer.tokenize()` share `morphex.romanize.normalize_hinglish`:
-Unicode normalization, case-folding, whitespace cleanup, and supported Devanagari-to-Roman
-transliteration. Unsupported Devanagari sequences are preserved and become unknown tokens.
-Noisy-spelling correction is not included in tokenizer inference yet.
+Quality is measured on verified tool-calling data: every example has a known correct
+tool and arguments, in clean, realistic-typo and heavy-typo versions. Test phrasings are
+held out by template.
 
-## Phase 2: MorpheX and boundary scores
+```
+python -m evals.make_data                          # writes data/toolcall/ (not in Git)
+python -m evals.run_eval --noise heavy --limit 100  # scores your configured model
+pytest                                              # no network needed
+```
 
-    python scripts/train_bpe_baseline.py --morphex     # same trainer and settings, rule splits
-    python scripts/score_boundaries.py                 # dev words
-    python scripts/score_boundaries.py --gold gold/gold_test.tsv   # final, run once
+Metrics: exact match, tool accuracy, argument accuracy, valid-JSON rate, and the
+false-call rate (calling a tool on an out-of-domain message). See
+[docs/eval-data.md](docs/eval-data.md). The test data is template-built; add your own
+hand-written messages for a fairer picture.
 
-## Phase 4: XLM-R retrieval adaptation
+## Layout
 
-The adaptation code is implemented in `morphex/xlmr.py` and
-`scripts/adapt_xlmr.py`. Training and fine-tuning run on Google Colab, not the
-local machine. Build and upload the Colab bundle as described in
-[the Colab workflow](docs/colab-workflow.md), then add the command below to the
-notebook's `COMMANDS` cell. Choose a new output directory for each run; checkpoints
-belong on Drive, not in Git.
+`bot/` the application · `evals/` data generator, noise, scorer, runner · `tests/` ·
+`docs/` plan, handoff, evaluation notes, research archive.
 
-    ["python", "scripts/adapt_xlmr.py", "--variant", "morphex", "--objective", "contrastive", "--max-steps", "500", "--batch-size", "32", "--learning-rate", "2e-5", "--contrastive-temperature", "0.05", "--seed", "42", "--output-dir", "/content/drive/MyDrive/MorpheX/artifacts/encoder/morphex_contrastive_seed42"]
+## History
 
-## Retail data preparation
-
-`scripts/prepare_retail.py` downloads and prepares the retail intent dataset.
-To inspect an already prepared split, pass its directory to
-`scripts/inspect_retail.py`. The noise model uses only the frozen normalization
-training split; its output is ignored by Git. Generate the deterministic noisy
-test sets after preparing the retail data and noise model:
-
-    uv run --python .\.venv\Scripts\python.exe --with huggingface-hub python scripts/prepare_retail.py --out data/retail
-    uv run --python .\.venv\Scripts\python.exe python scripts/inspect_retail.py --path data/retail
-    uv run --python .\.venv\Scripts\python.exe python scripts/learn_noise.py
-    uv run --python .\.venv\Scripts\python.exe python scripts/make_noisy_test.py
-
-`learn_noise.py` requires `data/frozen/normalization/train.parquet`; the retail
-preparation and noise outputs remain local under ignored `data/` and `artifacts/`.
-
-## Tool-calling data (no model needed)
-
-    python scripts/make_toolcall_data.py        # writes data/toolcall/ (ignored by Git)
-    python scripts/eval_toolcall.py --gold data/toolcall/test_realistic.jsonl --predictions preds.jsonl
-
-See [docs/toolcall-data.md](docs/toolcall-data.md).
+This repo began as research on a morphology-aware Hinglish tokenizer and adapted encoder.
+That work is preserved on the [`research-archive`](../../tree/research-archive) branch and
+summarised in [docs/research-archive.md](docs/research-archive.md).

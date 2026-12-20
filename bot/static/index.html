@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hinglish support bot</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1d9;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --user: #1f6f5c; --user-ink: #ffffff;
+    --bot: #efede6; --danger: #b3382c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151614; --panel: #1d1f1c; --ink: #ecebe5; --muted: #9a998f; --line: #2d2f2b;
+      --accent: #4cb59c; --accent-ink: #0d1f1a; --user: #2c7d69; --user-ink: #f4fbf8;
+      --bot: #272a26; --danger: #e5776b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; justify-content: center;
+  }
+  .app {
+    width: 100%; max-width: 640px; height: 100%; display: flex; flex-direction: column;
+    background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+  }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header small { color: var(--muted); display: block; font-weight: 400; font-size: 13px; }
+  header .spacer { flex: 1; }
+  #log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 82%; padding: 9px 13px; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.bot { background: var(--bot); align-self: flex-start; border-bottom-left-radius: 5px; }
+  .msg.user { background: var(--user); color: var(--user-ink); align-self: flex-end; border-bottom-right-radius: 5px; }
+  .msg.note { align-self: center; color: var(--muted); font-size: 13px; background: none; }
+  .msg.err { color: var(--danger); background: none; align-self: center; font-size: 14px; }
+  #chips { display: flex; gap: 8px; padding: 0 16px 10px; flex-wrap: wrap; }
+  #chips button { font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line);
+    background: none; color: var(--ink); cursor: pointer; }
+  #chips button:hover { border-color: var(--accent); }
+  form { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; padding: 11px 14px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  .btn { font: inherit; border: 0; border-radius: 12px; padding: 0 16px; min-height: 44px; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.ghost { background: none; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
+  .btn.rec { background: var(--danger); color: #fff; border-color: transparent; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .btn.on { border-color: var(--accent); color: var(--accent); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Hinglish support bot<small>Orders, returns, refunds, coupons, stock</small></h1>
+    <span class="spacer"></span>
+    <button id="speak" class="btn ghost hidden" type="button" aria-pressed="false" title="Read replies aloud">Speaker off</button>
+  </header>
+  <div id="log" role="log" aria-live="polite"></div>
+  <div id="chips"></div>
+  <form id="form" autocomplete="off">
+    <button id="mic" class="btn ghost hidden" type="button" title="Speak your message">Mic</button>
+    <input id="text" type="text" maxlength="500" placeholder="Hinglish me likhiye..." aria-label="Message">
+    <button id="send" class="btn" type="submit">Send</button>
+  </form>
+</div>
+<script>
+(function () {
+  const log = document.getElementById("log");
+  const form = document.getElementById("form");
+  const input = document.getElementById("text");
+  const send = document.getElementById("send");
+  const mic = document.getElementById("mic");
+  const speak = document.getElementById("speak");
+  const chips = document.getElementById("chips");
+  let config = { voice_input: false, tts: "none" };
+  let speaking = false, recorder = null, stream = null, busy = false;
+
+  function newId() {
+    const a = new Uint8Array(12); crypto.getRandomValues(a);
+    return Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+  }
+  let sid;
+  try { sid = sessionStorage.getItem("sid"); } catch (e) {}
+  if (!sid) { sid = newId(); try { sessionStorage.setItem("sid", sid); } catch (e) {} }
+
+  function add(kind, text) {
+    const el = document.createElement("div");
+    el.className = "msg " + kind;
+    el.textContent = text;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function setBusy(value) {
+    busy = value; send.disabled = value; mic.disabled = value; input.disabled = value;
+    if (!value) input.focus();
+  }
+
+  async function say(text) {
+    if (!speaking || !text) return;
+    if (config.tts === "edge") {
+      try {
+        const r = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }) });
+        if (r.ok) { new Audio(URL.createObjectURL(await r.blob())).play(); return; }
+      } catch (e) {}
+    }
+    if ("speechSynthesis" in window) {
+      const u = new SpeechSynthesisUtterance(text); u.lang = "hi-IN";
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    }
+  }
+
+  async function handle(response) {
+    if (!response.ok) {
+      let detail = "";
+      try { detail = (await response.json()).detail || ""; } catch (e) {}
+      throw new Error(detail || ("Error " + response.status));
+    }
+    return response.json();
+  }
+
+  async function sendText(text) {
+    add("user", text); setBusy(true);
+    const wait = add("note", "...");
+    try {
+      const data = await handle(await fetch("/api/chat", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid, message: text }) }));
+      wait.remove(); add("bot", data.reply); say(data.reply);
+    } catch (e) { wait.remove(); add("err", e.message); }
+    setBusy(false);
+  }
+
+  async function sendAudio(blob) {
+    setBusy(true);
+    const wait = add("note", "Sun raha hoon...");
+    const body = new FormData();
+    body.append("session_id", sid);
+    body.append("audio", blob, "voice.webm");
+    try {
+      const data = await handle(await fetch("/api/voice", { method: "POST", body }));
+      wait.remove(); add("user", data.transcript); add("bot", data.reply); say(data.reply);
+    } catch (e) { wait.remove(); add("err", e.message); }
+    setBusy(false);
+  }
+
+  form.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const text = input.value.trim();
+    if (!text || busy) return;
+    input.value = ""; sendText(text);
+  });
+
+  mic.addEventListener("click", async () => {
+    if (recorder) { recorder.stop(); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) { add("err", "Microphone access nahi mila."); return; }
+    const parts = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    recorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(parts, { type: recorder.mimeType || "audio/webm" });
+      recorder = null; mic.textContent = "Mic"; mic.classList.remove("rec");
+      if (blob.size > 800) sendAudio(blob);
+    };
+    recorder.start(); mic.textContent = "Stop"; mic.classList.add("rec");
+  });
+
+  speak.addEventListener("click", () => {
+    speaking = !speaking;
+    speak.textContent = speaking ? "Speaker on" : "Speaker off";
+    speak.classList.toggle("on", speaking);
+    speak.setAttribute("aria-pressed", String(speaking));
+    if (!speaking && "speechSynthesis" in window) speechSynthesis.cancel();
+  });
+
+  ["mera order ORD123456 kab tak aayega?", "return karna hai", "coupon save10 lagao", "power bank stock me hai kya"]
+    .forEach(t => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = t;
+      b.addEventListener("click", () => { if (!busy) sendText(t); });
+      chips.appendChild(b);
+    });
+
+  add("bot", "Namaste! Main aapke order, return, refund, coupon ya stock me madad kar sakta hoon. Hinglish me likhiye ya bolkar poochiye.");
+  fetch("/api/config").then(r => r.json()).then(c => {
+    config = c;
+    if (c.voice_input && navigator.mediaDevices && window.MediaRecorder) mic.classList.remove("hidden");
+    if (c.tts !== "none") speak.classList.remove("hidden");
+  }).catch(() => {});
+})();
+</script>
+</body>
+</html>
